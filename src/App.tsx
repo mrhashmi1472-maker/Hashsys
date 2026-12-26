@@ -390,7 +390,7 @@ export default function App() {
       return true;
     } catch { return false; }
   }
-  function doLogin(e: React.FormEvent) {
+  function doLogin(e: any) {
     e.preventDefault();
     const u = users.find((x) => x.username.toLowerCase() === loginForm.username.trim().toLowerCase());
     if (!u || u.password !== loginForm.password || u.status !== "Active") {
