@@ -80,7 +80,7 @@ const MASTER_USERS: AppUser[] = [
 /* ---------------- records API ---------------- */
 /* Standalone localStorage storage (free Vercel test version).
    Data is saved in this browser only. */
-async function api(action: string, args: Record<string, unknown>) {
+async function api(action: string, args: Record<string, unknown>): Promise<any> {
   const collection = String(args.collection || "items");
   const storeKey = `hashbooks_${collection}`;
   const read = (): { id: string; value: unknown }[] => {
