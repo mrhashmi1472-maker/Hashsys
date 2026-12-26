@@ -14,7 +14,7 @@ interface Voucher {
   chequeRef?: string; clearingDate?: string; reversalOf?: string; reversedBy?: string;
   preparedBy: string; approvedBy?: string;
 }
-interface AppUser { key: string; name: string; role: string; branch: string; status: string }
+interface AppUser { key: string; name: string; username: string; password: string; role: string; branch: string; status: string }
 interface Audit { id: string; at: string; user: string; action: string; voucherNo: string; summary: string }
 
 const BRANCHES = ["Head Office", "Kasur Branch", "Lahore Branch"];
@@ -74,7 +74,7 @@ function amountInWords(n: number): string {
    records, so numbering begins at 00001 per type + branch. */
 const L = (account: string, narration: string, debit = 0, credit = 0): Line => ({ account, narration, debit, credit });
 const MASTER_USERS: AppUser[] = [
-  { key: "master-u1", name: "Zunair", role: "Admin", branch: "Head Office", status: "Active" },
+  { key: "master-u1", name: "Zunair", username: "zunair", password: "12345678", role: "Admin", branch: "Head Office", status: "Active" },
 ];
 
 /* ---------------- records API ---------------- */
@@ -133,7 +133,10 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState("");
   const [busy, setBusy] = useState(false);
-  const [signedOut, setSignedOut] = useState(false);
+  const [currentUser, setCurrentUser] = useState<AppUser | null>(null);
+  const [loginForm, setLoginForm] = useState({ username: "", password: "" });
+  const [loginError, setLoginError] = useState("");
+  const [pwForm, setPwForm] = useState({ current: "", next: "", confirm: "" });
   const [gFrom, setGFrom] = useState(`${new Date().getFullYear()}-01-01`);
   const [gTo, setGTo] = useState(`${new Date().getFullYear()}-12-31`);
 
@@ -152,7 +155,7 @@ export default function App() {
   const [ledgerFrom, setLedgerFrom] = useState(`${new Date().getFullYear()}-01-01`);
   const [ledgerTo, setLedgerTo] = useState(`${new Date().getFullYear()}-12-31`);
   const [reportTab, setReportTab] = useState<"Trial Balance" | "Profit & Loss" | "Balance Sheet">("Trial Balance");
-  const [newUser, setNewUser] = useState({ name: "", role: "Accountant", branch: "Head Office" });
+  const [newUser, setNewUser] = useState({ name: "", username: "", password: "", role: "Accountant", branch: "Head Office" });
 
   const voucherRecIds = useRef<Record<string, string>>({});
   const userRecIds = useRef<Record<string, string>>({});
@@ -178,10 +181,16 @@ export default function App() {
       uRecs.forEach((r) => { userRecIds.current[r.value.key] = r.id; });
       const mergedU = [...MASTER_USERS];
       uRecs.forEach((r) => {
-        const i = mergedU.findIndex((x) => x.key === r.value.key);
-        if (i >= 0) mergedU[i] = r.value; else mergedU.push(r.value);
+        const val: AppUser = { ...r.value, username: (r.value.username || r.value.name || "").toLowerCase(), password: r.value.password || "12345678" };
+        const i = mergedU.findIndex((x) => x.key === val.key);
+        if (i >= 0) mergedU[i] = val; else mergedU.push(val);
       });
       setUsers(mergedU);
+      const sessionUser = sessionStorage.getItem("hashbooks_session");
+      if (sessionUser) {
+        const found = mergedU.find((u) => u.username.toLowerCase() === sessionUser.toLowerCase() && u.status === "Active");
+        if (found) setCurrentUser(found);
+      }
       const aRecs = ((a.records || []) as { value: Audit }[]).map((r) => r.value);
       setAudits([...aRecs].sort((x, y) => y.at.localeCompare(x.at)));
       setOffline(false);
@@ -210,7 +219,7 @@ export default function App() {
     const entry: Audit = {
       id: `a-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       at: new Date().toISOString().slice(0, 16).replace("T", " "),
-      user: "Zunair", action, voucherNo, summary,
+      user: currentUser?.name || "Zunair", action, voucherNo, summary,
     };
     setAudits((prev) => [entry, ...prev]);
     if (!offline) {
@@ -321,7 +330,7 @@ export default function App() {
 
   async function doApprove(v: Voucher) {
     setBusy(true);
-    const updated: Voucher = { ...v, status: "APPROVED", approvedBy: "Zunair" };
+    const updated: Voucher = { ...v, status: "APPROVED", approvedBy: currentUser?.name || "Zunair" };
     const ok = await persistVoucher(updated);
     setVouchers((prev) => prev.map((x) => (x.key === v.key ? updated : x)));
     await addAudit("APPROVE", v.no, `CREATED → APPROVED · Rs. ${fmt(totalOf(v))} posted to ledger`);
@@ -335,7 +344,7 @@ export default function App() {
       type: v.type, no: nextNo(v.type, v.branch, vouchers), date: today(), branch: v.branch,
       description: `Reversal of ${v.no} — ${v.description}`, status: "APPROVED",
       lines: v.lines.map((l) => L(l.account, `Reversal: ${l.narration}`, l.credit, l.debit)),
-      chequeRef: v.chequeRef, reversalOf: v.no, preparedBy: "Zunair", approvedBy: "Zunair",
+      chequeRef: v.chequeRef, reversalOf: v.no, preparedBy: currentUser?.name || "Zunair", approvedBy: currentUser?.name || "Zunair",
     };
     const updated: Voucher = { ...v, reversedBy: rev.no };
     const ok1 = await persistVoucher(rev);
@@ -351,7 +360,7 @@ export default function App() {
     setBusy(true);
     let allOk = true;
     for (const v of targets) {
-      const updated: Voucher = { ...v, status: "APPROVED", approvedBy: "Zunair" };
+      const updated: Voucher = { ...v, status: "APPROVED", approvedBy: currentUser?.name || "Zunair" };
       if (!(await persistVoucher(updated))) allOk = false;
       setVouchers((prev) => prev.map((x) => (x.key === v.key ? updated : x)));
       await addAudit("APPROVE", v.no, `CREATED → APPROVED (batch) · Rs. ${fmt(totalOf(v))} posted to ledger`);
@@ -370,10 +379,68 @@ export default function App() {
     showToast(`Exported ${filtered.length} ${vType} voucher(s) to CSV.`);
   }
 
+  async function persistUser(u: AppUser): Promise<boolean> {
+    try {
+      const existing = userRecIds.current[u.key];
+      if (existing) await api("records.replace", { collection: "users", id: existing, value: u });
+      else {
+        const rec = await api("records.create", { collection: "users", value: u, idempotency_key: `hb-user-${u.key}` });
+        userRecIds.current[u.key] = rec.id;
+      }
+      return true;
+    } catch { return false; }
+  }
+  function doLogin(e: React.FormEvent) {
+    e.preventDefault();
+    const u = users.find((x) => x.username.toLowerCase() === loginForm.username.trim().toLowerCase());
+    if (!u || u.password !== loginForm.password || u.status !== "Active") {
+      setLoginError("Invalid username or password."); return;
+    }
+    setLoginError(""); setCurrentUser(u);
+    sessionStorage.setItem("hashbooks_session", u.username);
+    setLoginForm({ username: "", password: "" });
+  }
+  function doLogout() {
+    sessionStorage.removeItem("hashbooks_session");
+    setCurrentUser(null); setModule("Dashboard");
+  }
+  async function changeMyPassword() {
+    if (!currentUser) return;
+    if (pwForm.current !== currentUser.password) { showToast("Current password is incorrect."); return; }
+    if (pwForm.next.length < 6) { showToast("New password must be at least 6 characters."); return; }
+    if (pwForm.next !== pwForm.confirm) { showToast("New password and confirm password do not match."); return; }
+    const updated = { ...currentUser, password: pwForm.next };
+    await persistUser(updated);
+    setUsers((prev) => prev.map((u) => u.key === updated.key ? updated : u));
+    setCurrentUser(updated); setPwForm({ current: "", next: "", confirm: "" });
+    await addAudit("USER", "—", `Password changed for ${updated.name}`);
+    showToast("Password changed successfully.");
+  }
+  async function adminResetPassword(u: AppUser) {
+    const np = window.prompt(`Set new password for ${u.name} (${u.username}):`);
+    if (!np) return;
+    if (np.length < 6) { showToast("Password must be at least 6 characters."); return; }
+    const updated = { ...u, password: np };
+    await persistUser(updated);
+    setUsers((prev) => prev.map((x) => x.key === u.key ? updated : x));
+    if (currentUser?.key === u.key) setCurrentUser(updated);
+    await addAudit("USER", "—", `Password reset for ${u.name} by ${currentUser?.name || "Admin"}`);
+    showToast(`Password updated for ${u.name}.`);
+  }
+  async function toggleUserStatus(u: AppUser) {
+    if (u.key === "master-u1") { showToast("Main admin cannot be deactivated."); return; }
+    const updated = { ...u, status: u.status === "Active" ? "Inactive" : "Active" };
+    await persistUser(updated);
+    setUsers((prev) => prev.map((x) => x.key === u.key ? updated : x));
+    showToast(`${u.name} is now ${updated.status}.`);
+  }
   async function addUser() {
-    if (!newUser.name.trim() || busy) return;
+    if (!newUser.name.trim() || !newUser.username.trim() || newUser.password.length < 6 || busy) return;
+    if (users.some((u) => u.username.toLowerCase() === newUser.username.trim().toLowerCase())) {
+      showToast("Username already exists. Choose another."); return;
+    }
     setBusy(true);
-    const u: AppUser = { key: `u-${Date.now()}`, name: newUser.name.trim(), role: newUser.role, branch: newUser.branch, status: "Active" };
+    const u: AppUser = { key: `u-${Date.now()}`, name: newUser.name.trim(), username: newUser.username.trim().toLowerCase(), password: newUser.password, role: newUser.role, branch: newUser.branch, status: "Active" };
     let ok = false;
     if (!offline) {
       try {
@@ -383,7 +450,7 @@ export default function App() {
     }
     setUsers((prev) => [...prev, u]);
     await addAudit("USER", "—", `User added: ${u.name} (${u.role}, ${u.branch})`);
-    setNewUser({ name: "", role: "Accountant", branch: "Head Office" });
+    setNewUser({ name: "", username: "", password: "", role: "Accountant", branch: "Head Office" });
     setBusy(false);
     savedMsg(ok, `User ${u.name} added.`);
   }
@@ -395,7 +462,7 @@ export default function App() {
       {s}
     </span>
   );
-  const heading = signedOut ? "Signed out"
+  const heading = !currentUser ? "Login"
     : module === "Dashboard" ? "Dashboard"
     : module === "Security" ? "Security"
     : acctTab === "Vouchers" ? `Vouchers — ${TYPE_LABEL[vType]} (${vType})`
@@ -775,14 +842,19 @@ export default function App() {
         <section className="card overflow-x-auto">
           <h2 className="p-4 pb-2 font-bold">Users</h2>
           <table className="w-full min-w-[560px]">
-            <thead><tr><th className="th">Name</th><th className="th">Role</th><th className="th">Branch</th><th className="th">Status</th></tr></thead>
+            <thead><tr><th className="th">Name</th><th className="th">Username</th><th className="th">Role</th><th className="th">Branch</th><th className="th">Status</th><th className="th">Actions</th></tr></thead>
             <tbody>
               {users.map((u) => (
                 <tr key={u.key} className="rowline">
                   <td className="td font-semibold [overflow-wrap:anywhere]">{u.name}</td>
+                  <td className="td mono">{u.username}</td>
                   <td className="td">{u.role}</td><td className="td">{u.branch}</td>
                   <td className="td"><span className="inline-block rounded-full px-2 py-0.5 text-[11px] font-bold"
-                    style={{ background: "var(--green-bg)", color: "var(--green-ink)" }}>{u.status}</span></td>
+                    style={u.status === "Active" ? { background: "var(--green-bg)", color: "var(--green-ink)" } : { background: "var(--amber-bg)", color: "var(--amber-ink)" }}>{u.status}</span></td>
+                  <td className="td"><div className="flex flex-wrap gap-1">
+                    <button className="btn btn-ghost btn-sm" onClick={() => adminResetPassword(u)}>Change Password</button>
+                    {u.key !== "master-u1" && <button className="btn btn-ghost btn-sm" onClick={() => toggleUserStatus(u)}>{u.status === "Active" ? "Deactivate" : "Activate"}</button>}
+                  </div></td>
                 </tr>
               ))}
             </tbody>
@@ -792,6 +864,16 @@ export default function App() {
               <label className="lbl" htmlFor="new-user-name">New user name</label>
               <input id="new-user-name" className="inp" value={newUser.name}
                 onChange={(e) => setNewUser({ ...newUser, name: e.target.value })} placeholder="Full name" />
+            </div>
+            <div className="min-w-[150px]">
+              <label className="lbl" htmlFor="new-user-username">Username</label>
+              <input id="new-user-username" className="inp" value={newUser.username} autoComplete="off"
+                onChange={(e) => setNewUser({ ...newUser, username: e.target.value })} placeholder="e.g. ali" />
+            </div>
+            <div className="min-w-[150px]">
+              <label className="lbl" htmlFor="new-user-password">Password</label>
+              <input id="new-user-password" type="password" className="inp" value={newUser.password} autoComplete="new-password"
+                onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} placeholder="Min 6 characters" />
             </div>
             <div>
               <label className="lbl" htmlFor="new-user-role">Role</label>
@@ -807,9 +889,22 @@ export default function App() {
                 {BRANCHES.map((b) => <option key={b}>{b}</option>)}
               </select>
             </div>
-            <button className="btn btn-primary" disabled={!newUser.name.trim() || busy} onClick={addUser}>
+            <button className="btn btn-primary" disabled={!newUser.name.trim() || !newUser.username.trim() || newUser.password.length < 6 || busy} onClick={addUser}>
               <Plus size={16} /> Add User
             </button>
+          </div>
+        </section>
+
+        <section className="card p-4">
+          <h2 className="pb-2 font-bold">Change my password ({currentUser?.name})</h2>
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="min-w-[170px] flex-1"><label className="lbl">Current password</label>
+              <input type="password" className="inp" value={pwForm.current} autoComplete="current-password" onChange={(e) => setPwForm({ ...pwForm, current: e.target.value })} /></div>
+            <div className="min-w-[170px] flex-1"><label className="lbl">New password</label>
+              <input type="password" className="inp" value={pwForm.next} autoComplete="new-password" onChange={(e) => setPwForm({ ...pwForm, next: e.target.value })} placeholder="Min 6 characters" /></div>
+            <div className="min-w-[170px] flex-1"><label className="lbl">Confirm new password</label>
+              <input type="password" className="inp" value={pwForm.confirm} autoComplete="new-password" onChange={(e) => setPwForm({ ...pwForm, confirm: e.target.value })} /></div>
+            <button className="btn btn-primary" onClick={changeMyPassword}>Change Password</button>
           </div>
         </section>
 
@@ -1183,16 +1278,16 @@ export default function App() {
           <div className="ml-auto flex items-center gap-3">
             <span className="flex items-center gap-2 text-sm font-semibold">
               <span className="flex h-8 w-8 items-center justify-center rounded-full font-bold"
-                style={{ background: "var(--accent)", color: "#04211d" }}>Z</span>
-              Zunair <span className="hidden font-normal text-white/70 sm:inline">(Admin)</span>
+                style={{ background: "var(--accent)", color: "#04211d" }}>{(currentUser?.name || "U").charAt(0).toUpperCase()}</span>
+              {currentUser?.name} <span className="hidden font-normal text-white/70 sm:inline">({currentUser?.role})</span>
             </span>
-            <button className="btn btn-sm bg-white/15 text-white hover:bg-white/25" onClick={() => setSignedOut(true)}>
+            <button className="btn btn-sm bg-white/15 text-white hover:bg-white/25" onClick={doLogout}>
               <LogOut size={15} /> Logout
             </button>
           </div>
         </div>
         <nav className="mx-auto flex max-w-7xl gap-1 overflow-x-auto px-4" aria-label="Modules">
-          {(["Dashboard", "Accounting", "Security"] as const).map((m) => (
+          {((currentUser?.role === "Admin" ? ["Dashboard", "Accounting", "Security"] : ["Dashboard", "Accounting"]) as const).map((m) => (
             <button key={m} className="tab"
               style={module === m ? { background: "var(--bg)", color: "var(--ink)" } : { color: "#d7e6e1" }}
               onClick={() => setModule(m)}>{m}</button>
@@ -1201,12 +1296,26 @@ export default function App() {
       </header>
 
       <main className="mx-auto max-w-7xl px-4 py-5">
-        {signedOut ? (
-          <div className="card mx-auto mt-10 max-w-md p-8 text-center">
-            <h1 className="text-2xl font-extrabold">Signed out</h1>
-            <p className="mt-2 text-sm text-[var(--muted)]">You have signed out of HashBooks ERP Sys (visual control).</p>
-            <button className="btn btn-primary mt-5" onClick={() => setSignedOut(false)}>Sign back in as Zunair</button>
-          </div>
+        {!currentUser ? (
+          <form onSubmit={doLogin} className="card mx-auto mt-10 max-w-md p-8">
+            <div className="text-center">
+              <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl text-2xl font-extrabold text-white" style={{ background: "var(--primary)" }}>H</div>
+              <h1 className="text-2xl font-extrabold">HashBooks ERP Sys</h1>
+              <p className="mt-1 text-sm text-[var(--muted)]">Login to continue</p>
+            </div>
+            <div className="mt-6 space-y-4">
+              <div><label className="lbl" htmlFor="login-username">Username</label>
+                <input id="login-username" className="inp" autoFocus autoComplete="username" value={loginForm.username}
+                  onChange={(e) => setLoginForm({ ...loginForm, username: e.target.value })} placeholder="Enter username" /></div>
+              <div><label className="lbl" htmlFor="login-password">Password</label>
+                <input id="login-password" type="password" className="inp" autoComplete="current-password" value={loginForm.password}
+                  onChange={(e) => setLoginForm({ ...loginForm, password: e.target.value })} placeholder="Enter password" /></div>
+              {loginError && <p className="rounded-lg px-3 py-2 text-sm font-semibold" style={{ background: "#fee4e2", color: "var(--red)" }}>{loginError}</p>}
+              <button type="submit" className="btn btn-primary w-full justify-center py-2.5" disabled={loading || !loginForm.username.trim() || !loginForm.password}>
+                {loading ? "Loading…" : "Login"}
+              </button>
+            </div>
+          </form>
         ) : (
           <>
             <div className="mb-4 flex flex-wrap items-center gap-3">
