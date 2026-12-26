@@ -1,0 +1,92 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root{
+  --bg:#edf0f5;
+  --surface:#ffffff;
+  --surface2:#e9eef6;
+  --ink:#0f1e33;
+  --muted:#5a6a80;
+  --line:#d4dce8;
+  --primary:#0f766e;
+  --primary-hover:#0b5f58;
+  --primary-dark:#0b1f3a;
+  --navy:#0b1f3a;
+  --slate-head:#16283f;
+  --accent:#2dd4bf;
+  --amber-bg:#fef3c7;
+  --amber-ink:#92400e;
+  --green-bg:#d1fae5;
+  --green-ink:#065f46;
+  --red:#b42318;
+}
+html,body{background:var(--bg);color:var(--ink);}
+body{font-family:"Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased;}
+::selection{background:#99f6e4;color:#04211d;}
+.mono{font-family:ui-monospace,"Cascadia Mono","SF Mono",Consolas,monospace;font-variant-numeric:tabular-nums;}
+.num{font-variant-numeric:tabular-nums;text-align:right;}
+
+/* Deep navy / slate chrome with a teal thread */
+header[data-safe-area-sticky-top]{
+  background:linear-gradient(100deg,#081830 0%,#0b1f3a 55%,#123524 130%) !important;
+  box-shadow:0 10px 30px -12px rgba(8,24,48,.55);
+}
+header[data-safe-area-sticky-top] nav{border-top:1px solid rgba(255,255,255,.08);}
+
+@layer components{
+  .inp{@apply w-full rounded-lg border px-2.5 py-2 text-sm bg-white outline-none transition-shadow;}
+  .inp{border-color:#c3cede;color:var(--ink);}
+  .inp:hover{border-color:#9fb0c6;}
+  .inp:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(15,118,110,.20);}
+  .inp:disabled{background:var(--surface2);color:var(--muted);}
+  .lbl{@apply block text-[11px] font-bold uppercase tracking-wider mb-1;}
+  .lbl{color:var(--muted);}
+  .btn{@apply inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold transition-all disabled:opacity-40 disabled:cursor-not-allowed;}
+  .btn:focus-visible,.subtab:focus-visible,.tab:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+  .btn-primary{background:linear-gradient(180deg,#128276,#0f766e);color:#fff;box-shadow:0 4px 14px -6px rgba(15,118,110,.7);}
+  .btn-primary:hover:not(:disabled){background:linear-gradient(180deg,#0f766e,#0b5f58);}
+  .btn-ghost{@apply border bg-white;}
+  .btn-ghost{border-color:#c3cede;color:var(--ink);box-shadow:0 1px 2px rgba(15,30,51,.05);}
+  .btn-ghost:hover:not(:disabled){background:#eef6f4;border-color:#8fc9c0;color:#0b4f49;}
+  .btn-sm{@apply px-2 py-1 text-xs rounded-md;}
+  .card{@apply rounded-2xl border bg-[var(--surface)];}
+  .card{border-color:var(--line);box-shadow:0 1px 2px rgba(15,30,51,.05),0 12px 32px -20px rgba(15,30,51,.35);}
+  .th{@apply px-3 py-2.5 text-left text-[11px] font-bold uppercase tracking-wider whitespace-nowrap;}
+  .th{color:#dbe6f3;background:var(--slate-head);}
+  .th:first-child{border-top-left-radius:1rem;}
+  .th:last-child{border-top-right-radius:1rem;}
+  .td{@apply px-3 py-2.5 text-sm align-top;}
+  .tab{@apply px-4 py-2.5 text-sm font-semibold rounded-t-lg whitespace-nowrap transition-colors;}
+  .tab:hover{color:#fff;}
+  .subtab{@apply px-3.5 py-1.5 text-sm font-semibold rounded-full whitespace-nowrap border transition-all;}
+  .subtab:hover{border-color:#8fc9c0;box-shadow:0 2px 8px -4px rgba(15,30,51,.35);}
+}
+
+/* KPI cards: colored top accent per card */
+.kpi{position:relative;overflow:hidden;}
+.kpi::before{content:"";position:absolute;inset:0 0 auto 0;height:4px;background:var(--primary);}
+.kpi-grid > .kpi:nth-child(1)::before{background:#0b1f3a;}
+.kpi-grid > .kpi:nth-child(2)::before{background:#0f766e;}
+.kpi-grid > .kpi:nth-child(3)::before{background:#059669;}
+.kpi-grid > .kpi:nth-child(4)::before{background:#2563eb;}
+.kpi-grid > .kpi:nth-child(5)::before{background:#0d9488;}
+.kpi-grid > .kpi:nth-child(6)::before{background:#d97706;}
+
+table{border-collapse:collapse;}
+tbody tr.rowline{border-top:1px solid #e3e9f2;}
+tbody tr.rowline:nth-child(even){background:#f5f8fc;}
+tbody tr.rowline:hover{background:#e9f5f1;}
+tfoot tr{background:var(--surface2) !important;}
+
+@media print{
+  body{background:#fff;}
+  .shell > *:not(.print-overlay){display:none !important;}
+  .print-overlay{position:static !important;overflow:visible !important;background:#fff !important;padding:0 !important;}
+  .print-overlay .no-print{display:none !important;}
+  .print-sheet{box-shadow:none !important;border:none !important;max-width:none !important;}
+  .print-copy{page-break-inside:avoid;}
+  .print-copy,.print-copy *{color:#000 !important;background:#fff !important;box-shadow:none !important;}
+  .print-copy .th{border-bottom:2px solid #000;}
+  .print-copy tbody tr.rowline{background:#fff !important;}
+}

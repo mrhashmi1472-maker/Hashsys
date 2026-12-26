@@ -1,0 +1,1277 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  RefreshCw, LogOut, Plus, Search, Eye, Pencil, Printer, Check, Undo2, X,
+  Trash2, Download, Wallet, Landmark, FileText, ShieldCheck, BookOpen,
+} from "lucide-react";
+
+/* ---------------- types & master data ---------------- */
+type VType = "CRV" | "BRV" | "BPV" | "CPV" | "JV";
+type Status = "CREATED" | "APPROVED";
+interface Line { account: string; narration: string; debit: number; credit: number }
+interface Voucher {
+  key: string; type: VType; no: string; date: string; branch: string;
+  description: string; status: Status; lines: Line[];
+  chequeRef?: string; clearingDate?: string; reversalOf?: string; reversedBy?: string;
+  preparedBy: string; approvedBy?: string;
+}
+interface AppUser { key: string; name: string; role: string; branch: string; status: string }
+interface Audit { id: string; at: string; user: string; action: string; voucherNo: string; summary: string }
+
+const BRANCHES = ["Head Office", "Kasur Branch", "Lahore Branch"];
+const CASH = "50101-0001";
+const ABL = "50102-0001";
+interface Account { code: string; name: string; type: string; isBank?: boolean; isCash?: boolean }
+const ACCOUNTS: Account[] = [
+  { code: CASH, name: "Cash in Hand", type: "Asset", isCash: true },
+  { code: ABL, name: "ABL (0011680777810013)", type: "Asset", isBank: true },
+  { code: "50102-0002", name: "Meezan Bank (0102345678901)", type: "Asset", isBank: true },
+  { code: "30101-0001", name: "Trade Receivables", type: "Asset" },
+  { code: "30201-0001", name: "Inventory - Raw Material", type: "Asset" },
+  { code: "20101-0001", name: "Trade Payables", type: "Liability" },
+  { code: "20301-0001", name: "Accrued Expenses", type: "Liability" },
+  { code: "10101-0001", name: "Owner Capital", type: "Equity" },
+  { code: "10201-0001", name: "Retained Earnings", type: "Equity" },
+  { code: "40101-0001", name: "Sales - Feed", type: "Income" },
+  { code: "40102-0001", name: "Other Income", type: "Income" },
+  { code: "60101-0001", name: "Purchases - Raw Material", type: "Expense" },
+  { code: "70101-0001", name: "Salaries Expense", type: "Expense" },
+  { code: "70201-0001", name: "Rent Expense", type: "Expense" },
+  { code: "70301-0001", name: "Utilities Expense", type: "Expense" },
+  { code: "70427-0017", name: "Generator Maintenance Exp", type: "Expense" },
+  { code: "70501-0001", name: "Transport / Freight Exp", type: "Expense" },
+];
+const acct = (code: string) => ACCOUNTS.find((a) => a.code === code);
+const acctLabel = (code: string) => { const a = acct(code); return a ? `${a.name} (${a.code})` : code; };
+const TYPE_LABEL: Record<VType, string> = {
+  CRV: "Cash Receipt", BRV: "Bank Receipt", BPV: "Bank Payment", CPV: "Cash Payment", JV: "Journal Voucher",
+};
+const VTYPES: VType[] = ["CRV", "BRV", "BPV", "CPV", "JV"];
+const fmt = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const totalOf = (v: Voucher) => v.lines.reduce((s, l) => s + l.debit, 0);
+const today = () => new Date().toISOString().slice(0, 10);
+
+function amountInWords(n: number): string {
+  const ones = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen"];
+  const tens = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
+  const two = (x: number): string => x < 20 ? ones[x] : tens[Math.floor(x / 10)] + (x % 10 ? " " + ones[x % 10] : "");
+  const three = (x: number): string => (x >= 100 ? ones[Math.floor(x / 100)] + " Hundred" + (x % 100 ? " " : "") : "") + (x % 100 ? two(x % 100) : "");
+  let v = Math.round(n);
+  if (v === 0) return "Zero Rupees Only";
+  const parts: string[] = [];
+  const scales: [number, string][] = [[10000000, "Crore"], [100000, "Lakh"], [1000, "Thousand"]];
+  // Use international grouping so 100,000 reads "One Hundred Thousand"
+  void scales;
+  const intl: [number, string][] = [[1000000000, "Billion"], [1000000, "Million"], [1000, "Thousand"]];
+  for (const [val, name] of intl) {
+    if (v >= val) { parts.push(three(Math.floor(v / val)) + " " + name); v %= val; }
+  }
+  if (v > 0) parts.push(three(v));
+  return parts.join(" ") + " Rupees Only";
+}
+
+/* ---------------- master data only: no seed transactions ----------------
+   The books start empty. Vouchers and audit entries come solely from saved
+   records, so numbering begins at 00001 per type + branch. */
+const L = (account: string, narration: string, debit = 0, credit = 0): Line => ({ account, narration, debit, credit });
+const MASTER_USERS: AppUser[] = [
+  { key: "master-u1", name: "Zunair", role: "Admin", branch: "Head Office", status: "Active" },
+];
+
+/* ---------------- records API ---------------- */
+/* Standalone localStorage storage (free Vercel test version).
+   Data is saved in this browser only. */
+async function api(action: string, args: Record<string, unknown>) {
+  const collection = String(args.collection || "items");
+  const storeKey = `hashbooks_${collection}`;
+  const read = (): { id: string; value: unknown }[] => {
+    try { return JSON.parse(localStorage.getItem(storeKey) || "[]"); } catch { return []; }
+  };
+  const write = (rows: { id: string; value: unknown }[]) =>
+    localStorage.setItem(storeKey, JSON.stringify(rows));
+  if (action === "records.list") return { records: read() };
+  if (action === "records.create") {
+    const rows = read();
+    const id = `local-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+    rows.push({ id, value: args.value });
+    write(rows);
+    return { id };
+  }
+  if (action === "records.replace") {
+    const rows = read();
+    const i = rows.findIndex((r) => r.id === args.id);
+    if (i >= 0) rows[i] = { id: String(args.id), value: args.value };
+    else rows.push({ id: String(args.id), value: args.value });
+    write(rows);
+    return { id: args.id };
+  }
+  throw new Error(`Unknown action ${action}`);
+}
+
+interface Entry { account: string; narration: string; amount: string }
+interface JvLine { account: string; narration: string; debit: string; credit: string }
+interface FormState {
+  date: string; branch: string; description: string; bank: string;
+  chequeRef: string; clearingDate: string; entries: Entry[]; jvLines: JvLine[];
+}
+const blankForm = (): FormState => ({
+  date: today(), branch: "Head Office", description: "", bank: ABL, chequeRef: "", clearingDate: "",
+  entries: [{ account: "40101-0001", narration: "", amount: "" }],
+  jvLines: [
+    { account: "30101-0001", narration: "", debit: "", credit: "" },
+    { account: "40101-0001", narration: "", debit: "", credit: "" },
+  ],
+});
+
+export default function App() {
+  const [module, setModule] = useState<"Dashboard" | "Accounting" | "Security">("Dashboard");
+  const [acctTab, setAcctTab] = useState<"Dashboard" | "Accounts Ledger" | "Vouchers" | "Financial Reports">("Vouchers");
+  const [vType, setVType] = useState<VType>("CPV");
+  const [vouchers, setVouchers] = useState<Voucher[]>([]);
+  const [users, setUsers] = useState<AppUser[]>(MASTER_USERS);
+  const [audits, setAudits] = useState<Audit[]>([]);
+  const [offline, setOffline] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [toast, setToast] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [signedOut, setSignedOut] = useState(false);
+  const [gFrom, setGFrom] = useState(`${new Date().getFullYear()}-01-01`);
+  const [gTo, setGTo] = useState(`${new Date().getFullYear()}-12-31`);
+
+  const [statusFilter, setStatusFilter] = useState("All Status");
+  const [search, setSearch] = useState("");
+  const [fFrom, setFFrom] = useState(""); const [fTo, setFTo] = useState("");
+  const [aFrom, setAFrom] = useState(""); const [aTo, setATo] = useState("");
+  const [selected, setSelected] = useState<string[]>([]);
+
+  const [modal, setModal] = useState<null | { mode: "create" | "edit" | "view" | "print"; type: VType; voucher?: Voucher }>(null);
+  const [form, setForm] = useState<FormState>(blankForm());
+  const [confirm, setConfirm] = useState<null | { kind: "approve" | "reverse"; voucher: Voucher }>(null);
+  const [printCopies, setPrintCopies] = useState<1 | 2>(2);
+
+  const [ledgerAccount, setLedgerAccount] = useState(CASH);
+  const [ledgerFrom, setLedgerFrom] = useState(`${new Date().getFullYear()}-01-01`);
+  const [ledgerTo, setLedgerTo] = useState(`${new Date().getFullYear()}-12-31`);
+  const [reportTab, setReportTab] = useState<"Trial Balance" | "Profit & Loss" | "Balance Sheet">("Trial Balance");
+  const [newUser, setNewUser] = useState({ name: "", role: "Accountant", branch: "Head Office" });
+
+  const voucherRecIds = useRef<Record<string, string>>({});
+  const userRecIds = useRef<Record<string, string>>({});
+
+  const showToast = (m: string) => { setToast(m); window.setTimeout(() => setToast(""), 4200); };
+
+  async function loadData() {
+    try {
+      const [v, u, a] = await Promise.all([
+        api("records.list", { collection: "vouchers", limit: 100 }),
+        api("records.list", { collection: "users", limit: 100 }),
+        api("records.list", { collection: "audit", limit: 100 }),
+      ]);
+      const vRecs = (v.records || []) as { id: string; value: Voucher }[];
+      vRecs.forEach((r) => { voucherRecIds.current[r.value.key] = r.id; });
+      const merged: Voucher[] = [];
+      vRecs.forEach((r) => {
+        const i = merged.findIndex((x) => x.key === r.value.key);
+        if (i >= 0) merged[i] = r.value; else merged.push(r.value);
+      });
+      setVouchers(merged);
+      const uRecs = (u.records || []) as { id: string; value: AppUser }[];
+      uRecs.forEach((r) => { userRecIds.current[r.value.key] = r.id; });
+      const mergedU = [...MASTER_USERS];
+      uRecs.forEach((r) => {
+        const i = mergedU.findIndex((x) => x.key === r.value.key);
+        if (i >= 0) mergedU[i] = r.value; else mergedU.push(r.value);
+      });
+      setUsers(mergedU);
+      const aRecs = ((a.records || []) as { value: Audit }[]).map((r) => r.value);
+      setAudits([...aRecs].sort((x, y) => y.at.localeCompare(x.at)));
+      setOffline(false);
+    } catch {
+      setOffline(true);
+    } finally {
+      setLoading(false);
+    }
+  }
+  useEffect(() => { loadData(); }, []);
+
+  async function persistVoucher(v: Voucher): Promise<boolean> {
+    if (offline) return false;
+    try {
+      const existing = voucherRecIds.current[v.key];
+      if (existing) {
+        await api("records.replace", { collection: "vouchers", id: existing, value: v });
+      } else {
+        const rec = await api("records.create", { collection: "vouchers", value: v, idempotency_key: `hb-voucher-${v.key}` });
+        voucherRecIds.current[v.key] = rec.id;
+      }
+      return true;
+    } catch { setOffline(true); return false; }
+  }
+  async function addAudit(action: string, voucherNo: string, summary: string) {
+    const entry: Audit = {
+      id: `a-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      at: new Date().toISOString().slice(0, 16).replace("T", " "),
+      user: "Zunair", action, voucherNo, summary,
+    };
+    setAudits((prev) => [entry, ...prev]);
+    if (!offline) {
+      try { await api("records.create", { collection: "audit", value: entry, idempotency_key: `hb-audit-${entry.id}` }); }
+      catch { setOffline(true); }
+    }
+  }
+  const savedMsg = (ok: boolean, what: string) =>
+    showToast(ok ? what : `${what} (could not save in browser storage)`);
+
+  /* ---------------- derived ---------------- */
+  const approved = useMemo(() => vouchers.filter((v) => v.status === "APPROVED"), [vouchers]);
+  const balanceOf = (code: string, upto = gTo) =>
+    approved.filter((v) => v.date <= upto).reduce((s, v) =>
+      s + v.lines.filter((l) => l.account === code).reduce((x, l) => x + l.debit - l.credit, 0), 0);
+  const inRange = (v: Voucher) => v.date >= gFrom && v.date <= gTo;
+  const receipts = approved.filter((v) => inRange(v) && (v.type === "CRV" || v.type === "BRV")).reduce((s, v) => s + totalOf(v), 0);
+  const payments = approved.filter((v) => inRange(v) && (v.type === "CPV" || v.type === "BPV")).reduce((s, v) => s + totalOf(v), 0);
+  const bankBalance = ACCOUNTS.filter((a) => a.isBank).reduce((s, a) => s + balanceOf(a.code), 0);
+
+  const filtered = useMemo(() => vouchers
+    .filter((v) => v.type === vType)
+    .filter((v) => statusFilter === "All Status" || v.status === statusFilter)
+    .filter((v) => !aFrom || v.date >= aFrom)
+    .filter((v) => !aTo || v.date <= aTo)
+    .filter((v) => {
+      const q = search.trim().toLowerCase();
+      if (!q) return true;
+      return [v.no, v.branch, v.description, ...v.lines.map((l) => acctLabel(l.account))]
+        .join(" ").toLowerCase().includes(q);
+    })
+    .sort((a, b) => b.date.localeCompare(a.date) || b.no.localeCompare(a.no)),
+  [vouchers, vType, statusFilter, aFrom, aTo, search]);
+
+  const nextNo = (type: VType, branch: string, list: Voucher[]) => {
+    const max = list.filter((v) => v.type === type && v.branch === branch)
+      .reduce((m, v) => Math.max(m, parseInt(v.no.split("-")[1] || "0", 10) || 0), 0);
+    return `${type}-${String(max + 1).padStart(5, "0")}`;
+  };
+
+  /* ---------------- voucher actions ---------------- */
+  function openCreate() { setForm(blankForm()); setModal({ mode: "create", type: vType }); }
+  function openEdit(v: Voucher) {
+    const f = blankForm();
+    f.date = v.date; f.branch = v.branch; f.description = v.description;
+    f.chequeRef = v.chequeRef || ""; f.clearingDate = v.clearingDate || "";
+    if (v.type === "JV") {
+      f.jvLines = v.lines.map((l) => ({ account: l.account, narration: l.narration, debit: l.debit ? String(l.debit) : "", credit: l.credit ? String(l.credit) : "" }));
+    } else {
+      const isReceipt = v.type === "CRV" || v.type === "BRV";
+      const locked = v.lines.find((l) => (isReceipt ? l.debit > 0 : l.credit > 0));
+      if (locked && acct(locked.account)?.isBank) f.bank = locked.account;
+      f.entries = v.lines
+        .filter((l) => l !== locked)
+        .map((l) => ({ account: l.account, narration: l.narration, amount: String(isReceipt ? l.credit : l.debit) }));
+      if (!f.entries.length) f.entries = [{ account: "40101-0001", narration: "", amount: "" }];
+    }
+    setForm(f); setModal({ mode: "edit", type: v.type, voucher: v });
+  }
+
+  const lockedAccount = (type: VType) => (type === "CRV" || type === "CPV" ? CASH : form.bank);
+  const entryTotal = form.entries.reduce((s, e) => s + (parseFloat(e.amount) || 0), 0);
+  const jvDebit = form.jvLines.reduce((s, l) => s + (parseFloat(l.debit) || 0), 0);
+  const jvCredit = form.jvLines.reduce((s, l) => s + (parseFloat(l.credit) || 0), 0);
+  const jvActive = form.jvLines.filter((l) => (parseFloat(l.debit) || 0) > 0 || (parseFloat(l.credit) || 0) > 0);
+  const jvBothSides = form.jvLines.some((l) => (parseFloat(l.debit) || 0) > 0 && (parseFloat(l.credit) || 0) > 0);
+  const isJV = modal?.type === "JV";
+  const formValid = !!modal && !!form.branch && !!form.date && form.description.trim().length > 0 && (
+    isJV
+      ? jvDebit === jvCredit && jvDebit > 0 && jvActive.length >= 2 && !jvBothSides
+      : entryTotal > 0 && form.entries.length >= 1 && form.entries.every((e) => e.account && (parseFloat(e.amount) || 0) > 0)
+  );
+
+  async function saveForm() {
+    if (!modal || !formValid || busy) return;
+    setBusy(true);
+    const type = modal.type;
+    let lines: Line[];
+    if (type === "JV") {
+      lines = jvActive.map((l) => L(l.account, l.narration || acct(l.account)?.name || "", parseFloat(l.debit) || 0, parseFloat(l.credit) || 0));
+    } else if (type === "CRV" || type === "BRV") {
+      lines = [L(lockedAccount(type), acct(lockedAccount(type))?.name || "", entryTotal),
+        ...form.entries.map((e) => L(e.account, e.narration || acct(e.account)?.name || "", 0, parseFloat(e.amount)))];
+    } else {
+      lines = [...form.entries.map((e) => L(e.account, e.narration || acct(e.account)?.name || "", parseFloat(e.amount))),
+        L(lockedAccount(type), acct(lockedAccount(type))?.name || "", 0, entryTotal)];
+    }
+    const editing = modal.mode === "edit" ? modal.voucher : undefined;
+    const v: Voucher = {
+      key: editing ? editing.key : `v-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      type,
+      no: editing ? editing.no : nextNo(type, form.branch, vouchers),
+      date: form.date, branch: form.branch, description: form.description.trim(),
+      status: editing ? editing.status : "CREATED", lines,
+      chequeRef: form.chequeRef || undefined, clearingDate: form.clearingDate || undefined,
+      preparedBy: editing ? editing.preparedBy : "Zunair",
+      approvedBy: editing?.approvedBy, reversalOf: editing?.reversalOf, reversedBy: editing?.reversedBy,
+    };
+    const ok = await persistVoucher(v);
+    setVouchers((prev) => editing ? prev.map((x) => (x.key === v.key ? v : x)) : [v, ...prev]);
+    await addAudit(editing ? "EDIT" : "CREATE", v.no,
+      editing
+        ? `Before: ${editing.description} · Rs. ${fmt(totalOf(editing))} → After: ${v.description} · Rs. ${fmt(totalOf(v))}`
+        : `Created · Rs. ${fmt(totalOf(v))} · ${v.branch}`);
+    setBusy(false); setModal(null);
+    savedMsg(ok, editing ? `${v.no} updated.` : `${v.no} created.`);
+  }
+
+  async function doApprove(v: Voucher) {
+    setBusy(true);
+    const updated: Voucher = { ...v, status: "APPROVED", approvedBy: "Zunair" };
+    const ok = await persistVoucher(updated);
+    setVouchers((prev) => prev.map((x) => (x.key === v.key ? updated : x)));
+    await addAudit("APPROVE", v.no, `CREATED → APPROVED · Rs. ${fmt(totalOf(v))} posted to ledger`);
+    setBusy(false); setConfirm(null);
+    savedMsg(ok, `${v.no} approved and posted to ledger.`);
+  }
+  async function doReverse(v: Voucher) {
+    setBusy(true);
+    const rev: Voucher = {
+      key: `v-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      type: v.type, no: nextNo(v.type, v.branch, vouchers), date: today(), branch: v.branch,
+      description: `Reversal of ${v.no} — ${v.description}`, status: "APPROVED",
+      lines: v.lines.map((l) => L(l.account, `Reversal: ${l.narration}`, l.credit, l.debit)),
+      chequeRef: v.chequeRef, reversalOf: v.no, preparedBy: "Zunair", approvedBy: "Zunair",
+    };
+    const updated: Voucher = { ...v, reversedBy: rev.no };
+    const ok1 = await persistVoucher(rev);
+    const ok2 = await persistVoucher(updated);
+    setVouchers((prev) => [rev, ...prev.map((x) => (x.key === v.key ? updated : x))]);
+    await addAudit("REVERSE", v.no, `Reversed by ${rev.no} · offsetting Rs. ${fmt(totalOf(v))} posted`);
+    setBusy(false); setConfirm(null);
+    savedMsg(ok1 && ok2, `Reversal ${rev.no} created for ${v.no}.`);
+  }
+  async function bulkApprove() {
+    const targets = filtered.filter((v) => selected.includes(v.key) && v.status === "CREATED");
+    if (!targets.length) { showToast("Select at least one CREATED voucher to approve."); return; }
+    setBusy(true);
+    let allOk = true;
+    for (const v of targets) {
+      const updated: Voucher = { ...v, status: "APPROVED", approvedBy: "Zunair" };
+      if (!(await persistVoucher(updated))) allOk = false;
+      setVouchers((prev) => prev.map((x) => (x.key === v.key ? updated : x)));
+      await addAudit("APPROVE", v.no, `CREATED → APPROVED (batch) · Rs. ${fmt(totalOf(v))} posted to ledger`);
+    }
+    setSelected([]); setBusy(false);
+    savedMsg(allOk, `${targets.length} voucher(s) approved.`);
+  }
+  function exportCsv() {
+    const rows = [["Date", "Voucher No", "Branch", "Status", "Description", "Total Amount"],
+      ...filtered.map((v) => [v.date, v.no, v.branch, v.status, v.description, totalOf(v).toFixed(2)])];
+    const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+    const a = document.createElement("a");
+    a.href = url; a.download = `${vType}-vouchers.csv`; a.click();
+    URL.revokeObjectURL(url);
+    showToast(`Exported ${filtered.length} ${vType} voucher(s) to CSV.`);
+  }
+
+  async function addUser() {
+    if (!newUser.name.trim() || busy) return;
+    setBusy(true);
+    const u: AppUser = { key: `u-${Date.now()}`, name: newUser.name.trim(), role: newUser.role, branch: newUser.branch, status: "Active" };
+    let ok = false;
+    if (!offline) {
+      try {
+        const rec = await api("records.create", { collection: "users", value: u, idempotency_key: `hb-user-${u.key}` });
+        userRecIds.current[u.key] = rec.id; ok = true;
+      } catch { setOffline(true); }
+    }
+    setUsers((prev) => [...prev, u]);
+    await addAudit("USER", "—", `User added: ${u.name} (${u.role}, ${u.branch})`);
+    setNewUser({ name: "", role: "Accountant", branch: "Head Office" });
+    setBusy(false);
+    savedMsg(ok, `User ${u.name} added.`);
+  }
+
+  /* ---------------- shared bits ---------------- */
+  const badge = (s: Status) => (
+    <span className="inline-block rounded-full px-2 py-0.5 text-[11px] font-bold"
+      style={s === "APPROVED" ? { background: "var(--green-bg)", color: "var(--green-ink)" } : { background: "var(--amber-bg)", color: "var(--amber-ink)" }}>
+      {s}
+    </span>
+  );
+  const heading = signedOut ? "Signed out"
+    : module === "Dashboard" ? "Dashboard"
+    : module === "Security" ? "Security"
+    : acctTab === "Vouchers" ? `Vouchers — ${TYPE_LABEL[vType]} (${vType})`
+    : acctTab;
+
+  function renderDashboard() {
+    const recent = [...vouchers].sort((a, b) => b.date.localeCompare(a.date) || b.no.localeCompare(a.no)).slice(0, 6);
+    const byType = VTYPES.map((t) => ({
+      t, total: approved.filter((v) => v.type === t && inRange(v)).reduce((s, v) => s + totalOf(v), 0),
+    }));
+    const maxBar = Math.max(1, ...byType.map((x) => x.total));
+    const kpis = [
+      { label: "Total Vouchers", value: String(vouchers.length), icon: <FileText size={18} /> },
+      { label: "Created / Approved", value: `${vouchers.filter((v) => v.status === "CREATED").length} / ${approved.length}`, icon: <Check size={18} /> },
+      { label: "Cash Balance", value: `Rs. ${fmt(balanceOf(CASH))}`, icon: <Wallet size={18} /> },
+      { label: "Bank Balance", value: `Rs. ${fmt(bankBalance)}`, icon: <Landmark size={18} /> },
+      { label: "Receipts (range)", value: `Rs. ${fmt(receipts)}`, icon: <Plus size={18} /> },
+      { label: "Payments (range)", value: `Rs. ${fmt(payments)}`, icon: <Undo2 size={18} /> },
+    ];
+    return (
+      <div className="space-y-5">
+        <div className="kpi-grid grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
+          {kpis.map((k) => (
+            <div key={k.label} className="card kpi p-4 pt-5">
+              <div className="flex items-center gap-2 text-[var(--primary)]">{k.icon}
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--muted)]">{k.label}</span></div>
+              <div className="mono mt-2 text-[clamp(15px,2.4vw,20px)] font-bold break-words">{k.value}</div>
+            </div>
+          ))}
+        </div>
+        <div className="grid gap-5 lg:grid-cols-5">
+          <section className="card p-4 lg:col-span-2">
+            <h2 className="mb-3 font-bold">Approved value by voucher type</h2>
+            <div className="space-y-3">
+              {byType.map(({ t, total }) => (
+                <div key={t}>
+                  <div className="flex justify-between text-sm"><span className="font-semibold">{t} · {TYPE_LABEL[t]}</span>
+                    <span className="mono">Rs. {fmt(total)}</span></div>
+                  <div className="mt-1 h-2.5 rounded-full bg-[var(--surface2)]">
+                    <div className="h-2.5 rounded-full" style={{ width: `${(total / maxBar) * 100}%`, background: "var(--primary)" }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+          <section className="card lg:col-span-3 overflow-x-auto">
+            <h2 className="p-4 pb-2 font-bold">Recent vouchers</h2>
+            <table className="w-full min-w-[520px]">
+              <thead><tr><th className="th">Date</th><th className="th">Voucher No</th><th className="th">Branch</th><th className="th">Status</th><th className="th num">Total Amount</th></tr></thead>
+              <tbody>
+                {recent.map((v) => (
+                  <tr key={v.key} className="rowline">
+                    <td className="td mono">{v.date}</td><td className="td mono font-semibold">{v.no}</td>
+                    <td className="td">{v.branch}</td><td className="td">{badge(v.status)}</td>
+                    <td className="td mono num">{fmt(totalOf(v))}</td>
+                  </tr>
+                ))}
+                {recent.length === 0 && (
+                  <tr className="rowline"><td className="td py-8 text-center text-[var(--muted)]" colSpan={5}>
+                    No vouchers yet — click + New Entry to enter your first voucher.
+                    <div className="mt-3">
+                      <button className="btn btn-primary btn-sm"
+                        onClick={() => { setModule("Accounting"); setAcctTab("Vouchers"); openCreate(); }}>
+                        <Plus size={14} /> New Entry
+                      </button>
+                    </div>
+                  </td></tr>
+                )}
+              </tbody>
+            </table>
+          </section>
+        </div>
+      </div>
+    );
+  }
+
+  function renderVouchers() {
+    const accountCol = vType === "JV" ? "Accounts" : (vType === "CRV" || vType === "BRV") ? "Credit Account(s)" : "Debit Account(s)";
+    const accountNames = (v: Voucher) => {
+      const lines = vType === "JV" ? v.lines
+        : (vType === "CRV" || vType === "BRV") ? v.lines.filter((l) => l.credit > 0)
+        : v.lines.filter((l) => l.debit > 0);
+      return lines.map((l) => acctLabel(l.account)).join(", ");
+    };
+    const allChecked = filtered.length > 0 && filtered.every((v) => selected.includes(v.key));
+    return (
+      <div className="space-y-4">
+        <div className="flex flex-wrap gap-2" role="tablist" aria-label="Voucher types">
+          {VTYPES.map((t) => (
+            <button key={t} role="tab" aria-selected={vType === t}
+              className="subtab"
+              style={vType === t
+                ? { background: "var(--primary)", color: "#fff", borderColor: "var(--primary)" }
+                : { background: "var(--surface)", borderColor: "var(--line)" }}
+              onClick={() => { setVType(t); setSelected([]); }}>
+              {TYPE_LABEL[t]} ({t})
+            </button>
+          ))}
+        </div>
+
+        <section className="card p-4">
+          <div className="flex flex-wrap items-end gap-3">
+            <div>
+              <label className="lbl" htmlFor="status-filter">Status</label>
+              <select id="status-filter" className="inp" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+                <option>All Status</option><option>CREATED</option><option>APPROVED</option>
+              </select>
+            </div>
+            <div className="min-w-[180px] flex-1">
+              <label className="lbl" htmlFor="voucher-search">Search</label>
+              <div className="relative">
+                <Search size={16} className="absolute left-2.5 top-2.5 text-[var(--muted)]" />
+                <input id="voucher-search" className="inp pl-8" placeholder="Voucher no, branch, account, description…"
+                  value={search} onChange={(e) => setSearch(e.target.value)} />
+              </div>
+            </div>
+            <div>
+              <label className="lbl" htmlFor="f-from">From *</label>
+              <input id="f-from" type="date" className="inp" value={fFrom} onChange={(e) => setFFrom(e.target.value)} />
+            </div>
+            <div>
+              <label className="lbl" htmlFor="f-to">To *</label>
+              <input id="f-to" type="date" className="inp" value={fTo} onChange={(e) => setFTo(e.target.value)} />
+            </div>
+            <button className="btn btn-ghost" onClick={() => { setAFrom(fFrom); setATo(fTo); showToast("Date filter applied."); }}>Apply Filter</button>
+            <button className="btn btn-ghost" onClick={() => { setFFrom(""); setFTo(""); setAFrom(""); setATo(""); showToast("Dates cleared."); }}>Clear Dates</button>
+            <div className="ml-auto flex flex-wrap gap-2">
+              {selected.length > 0 && (
+                <button className="btn btn-ghost" disabled={busy} onClick={bulkApprove}>
+                  <Check size={16} /> Approve selected ({selected.length})
+                </button>
+              )}
+              <button className="btn btn-ghost" onClick={exportCsv}><Download size={16} /> Export CSV</button>
+              <button className="btn btn-primary" onClick={openCreate}><Plus size={16} /> New Entry</button>
+            </div>
+          </div>
+        </section>
+
+        <section className="card overflow-x-auto">
+          <table className="w-full min-w-[900px]">
+            <thead><tr>
+              <th className="th"><input type="checkbox" aria-label="Select all vouchers" checked={allChecked}
+                onChange={(e) => setSelected(e.target.checked ? filtered.map((v) => v.key) : [])} /></th>
+              <th className="th">Date</th><th className="th">Voucher No</th><th className="th">Branch Name</th>
+              <th className="th">Status</th><th className="th">{accountCol}</th><th className="th">Description</th>
+              <th className="th num">Total Amount</th><th className="th">Actions</th>
+            </tr></thead>
+            <tbody>
+              {filtered.map((v) => (
+                <tr key={v.key} className="rowline">
+                  <td className="td"><input type="checkbox" aria-label={`Select ${v.no}`}
+                    checked={selected.includes(v.key)}
+                    onChange={(e) => setSelected(e.target.checked ? [...selected, v.key] : selected.filter((k) => k !== v.key))} /></td>
+                  <td className="td mono whitespace-nowrap">{v.date}</td>
+                  <td className="td mono font-semibold whitespace-nowrap">{v.no}
+                    {v.reversalOf && <div className="text-[11px] font-normal text-[var(--muted)]">reverses {v.reversalOf}</div>}
+                    {v.reversedBy && <div className="text-[11px] font-normal text-[var(--muted)]">reversed by {v.reversedBy}</div>}
+                  </td>
+                  <td className="td whitespace-nowrap">{v.branch}</td>
+                  <td className="td">{badge(v.status)}</td>
+                  <td className="td [overflow-wrap:anywhere]">{accountNames(v)}</td>
+                  <td className="td [overflow-wrap:anywhere]">{v.description}</td>
+                  <td className="td mono num whitespace-nowrap">{fmt(totalOf(v))}</td>
+                  <td className="td">
+                    <div className="flex flex-wrap gap-1">
+                      {v.status === "CREATED" && (
+                        <button className="btn btn-ghost btn-sm" onClick={() => openEdit(v)}><Pencil size={13} /> Edit</button>
+                      )}
+                      <button className="btn btn-ghost btn-sm" onClick={() => setModal({ mode: "view", type: v.type, voucher: v })}><Eye size={13} /> View</button>
+                      <button className="btn btn-ghost btn-sm" onClick={() => setModal({ mode: "print", type: v.type, voucher: v })}><Printer size={13} /> Print/Export</button>
+                      {v.status === "CREATED" && (
+                        <button className="btn btn-sm" style={{ background: "var(--green-bg)", color: "var(--green-ink)" }}
+                          onClick={() => setConfirm({ kind: "approve", voucher: v })}><Check size={13} /> Approve</button>
+                      )}
+                      {v.status === "APPROVED" && !v.reversedBy && !v.reversalOf && (
+                        <button className="btn btn-ghost btn-sm" onClick={() => setConfirm({ kind: "reverse", voucher: v })}><Undo2 size={13} /> Reverse</button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+              {filtered.length === 0 && (
+                <tr className="rowline"><td className="td py-8 text-center text-[var(--muted)]" colSpan={9}>
+                  {vouchers.length === 0
+                    ? "No vouchers yet — click + New Entry to enter your first voucher."
+                    : `No ${TYPE_LABEL[vType]} vouchers match the current filters.`}
+                </td></tr>
+              )}
+            </tbody>
+            {filtered.length > 0 && (
+              <tfoot><tr style={{ borderTop: "2px solid var(--line)", background: "var(--surface2)" }}>
+                <td className="td font-bold" colSpan={7}>Total Amount</td>
+                <td className="td mono num font-bold">{fmt(filtered.reduce((s, v) => s + totalOf(v), 0))}</td>
+                <td className="td" />
+              </tr></tfoot>
+            )}
+          </table>
+        </section>
+      </div>
+    );
+  }
+
+  function renderLedger() {
+    const entries = approved
+      .filter((v) => v.date >= ledgerFrom && v.date <= ledgerTo)
+      .flatMap((v) => v.lines.filter((l) => l.account === ledgerAccount).map((l) => ({ v, l })))
+      .sort((a, b) => a.v.date.localeCompare(b.v.date) || a.v.no.localeCompare(b.v.no));
+    let running = approved.filter((v) => v.date < ledgerFrom)
+      .reduce((s, v) => s + v.lines.filter((l) => l.account === ledgerAccount).reduce((x, l) => x + l.debit - l.credit, 0), 0);
+    const opening = running;
+    const rows = entries.map(({ v, l }) => { running += l.debit - l.credit; return { v, l, bal: running }; });
+    const totD = entries.reduce((s, e) => s + e.l.debit, 0);
+    const totC = entries.reduce((s, e) => s + e.l.credit, 0);
+    return (
+      <div className="space-y-4">
+        <section className="card flex flex-wrap items-end gap-3 p-4">
+          <div className="min-w-[240px] flex-1">
+            <label className="lbl" htmlFor="ledger-account">Account</label>
+            <select id="ledger-account" className="inp" value={ledgerAccount} onChange={(e) => setLedgerAccount(e.target.value)}>
+              {ACCOUNTS.map((a) => <option key={a.code} value={a.code}>{a.code} — {a.name} ({a.type})</option>)}
+            </select>
+          </div>
+          <div><label className="lbl" htmlFor="ledger-from">From</label>
+            <input id="ledger-from" type="date" className="inp" value={ledgerFrom} onChange={(e) => setLedgerFrom(e.target.value)} /></div>
+          <div><label className="lbl" htmlFor="ledger-to">To</label>
+            <input id="ledger-to" type="date" className="inp" value={ledgerTo} onChange={(e) => setLedgerTo(e.target.value)} /></div>
+          <div className="text-sm text-[var(--muted)]">Posted entries from APPROVED vouchers only.</div>
+        </section>
+        <section className="card overflow-x-auto">
+          <h2 className="p-4 pb-2 font-bold">{acctLabel(ledgerAccount)}</h2>
+          <table className="w-full min-w-[760px]">
+            <thead><tr><th className="th">Date</th><th className="th">Voucher No</th><th className="th">Narration</th>
+              <th className="th num">Debit (Rs.)</th><th className="th num">Credit (Rs.)</th><th className="th num">Running Balance</th></tr></thead>
+            <tbody>
+              <tr className="rowline"><td className="td mono">{ledgerFrom}</td><td className="td">—</td>
+                <td className="td italic">Opening balance</td><td className="td" /><td className="td" />
+                <td className="td mono num font-semibold">{fmt(opening)}</td></tr>
+              {rows.map(({ v, l, bal }, i) => (
+                <tr key={i} className="rowline">
+                  <td className="td mono">{v.date}</td><td className="td mono font-semibold">{v.no}</td>
+                  <td className="td [overflow-wrap:anywhere]">{l.narration} · {v.description}</td>
+                  <td className="td mono num">{l.debit ? fmt(l.debit) : "—"}</td>
+                  <td className="td mono num">{l.credit ? fmt(l.credit) : "—"}</td>
+                  <td className="td mono num">{fmt(bal)}</td>
+                </tr>
+              ))}
+              {rows.length === 0 && (
+                <tr className="rowline"><td className="td py-6 text-center text-[var(--muted)]" colSpan={6}>No posted entries yet for this account — approved vouchers will appear here.</td></tr>
+              )}
+            </tbody>
+            <tfoot><tr style={{ borderTop: "2px solid var(--line)", background: "var(--surface2)" }}>
+              <td className="td font-bold" colSpan={3}>Totals</td>
+              <td className="td mono num font-bold">{fmt(totD)}</td>
+              <td className="td mono num font-bold">{fmt(totC)}</td>
+              <td className="td mono num font-bold">{fmt(running)}</td>
+            </tr></tfoot>
+          </table>
+        </section>
+      </div>
+    );
+  }
+
+  function renderReports() {
+    const balances = ACCOUNTS.map((a) => ({ a, bal: balanceOf(a.code) })).filter((x) => x.bal !== 0);
+    const tbD = balances.filter((x) => x.bal > 0).reduce((s, x) => s + x.bal, 0);
+    const tbC = balances.filter((x) => x.bal < 0).reduce((s, x) => s - x.bal, 0);
+    const plBal = (code: string) => approved.filter(inRange)
+      .reduce((s, v) => s + v.lines.filter((l) => l.account === code).reduce((x, l) => x + l.debit - l.credit, 0), 0);
+    const income = ACCOUNTS.filter((a) => a.type === "Income").map((a) => ({ a, amt: -plBal(a.code) })).filter((x) => x.amt !== 0);
+    const expenses = ACCOUNTS.filter((a) => a.type === "Expense").map((a) => ({ a, amt: plBal(a.code) })).filter((x) => x.amt !== 0);
+    const totIncome = income.reduce((s, x) => s + x.amt, 0);
+    const totExp = expenses.reduce((s, x) => s + x.amt, 0);
+    const netProfitAllTime = -ACCOUNTS.filter((a) => a.type === "Income" || a.type === "Expense")
+      .reduce((s, a) => s + balanceOf(a.code), 0);
+    const assets = balances.filter((x) => x.a.type === "Asset");
+    const liabs = balances.filter((x) => x.a.type === "Liability");
+    const equity = balances.filter((x) => x.a.type === "Equity");
+    const totAssets = assets.reduce((s, x) => s + x.bal, 0);
+    const totLE = liabs.reduce((s, x) => s - x.bal, 0) + equity.reduce((s, x) => s - x.bal, 0) + netProfitAllTime;
+
+    const section = (title: string, rows: { label: string; amt: number }[], totalLabel: string, total: number) => (
+      <div className="mb-5">
+        <h3 className="mb-2 font-bold text-[var(--primary)]">{title}</h3>
+        <table className="w-full">
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.label} className="rowline"><td className="td">{r.label}</td>
+                <td className="td mono num">{fmt(r.amt)}</td></tr>
+            ))}
+            {rows.length === 0 && <tr className="rowline"><td className="td text-[var(--muted)]">No activity.</td><td className="td" /></tr>}
+            <tr style={{ borderTop: "2px solid var(--line)", background: "var(--surface2)" }}>
+              <td className="td font-bold">{totalLabel}</td><td className="td mono num font-bold">{fmt(total)}</td></tr>
+          </tbody>
+        </table>
+      </div>
+    );
+
+    return (
+      <div className="space-y-4">
+        <div className="flex flex-wrap gap-2">
+          {(["Trial Balance", "Profit & Loss", "Balance Sheet"] as const).map((t) => (
+            <button key={t} className="subtab"
+              style={reportTab === t
+                ? { background: "var(--primary)", color: "#fff", borderColor: "var(--primary)" }
+                : { background: "var(--surface)", borderColor: "var(--line)" }}
+              onClick={() => setReportTab(t)}>{t}</button>
+          ))}
+          <span className="ml-auto self-center text-sm text-[var(--muted)]">
+            {reportTab === "Profit & Loss" ? `${gFrom} to ${gTo}` : `As of ${gTo}`} · APPROVED vouchers
+          </span>
+        </div>
+        <section className="card overflow-x-auto p-4">
+          {reportTab === "Trial Balance" && (
+            <table className="w-full min-w-[560px]">
+              <thead><tr><th className="th">Account Code</th><th className="th">Account Name</th><th className="th">Type</th>
+                <th className="th num">Debit (Rs.)</th><th className="th num">Credit (Rs.)</th></tr></thead>
+              <tbody>
+                {balances.map(({ a, bal }) => (
+                  <tr key={a.code} className="rowline">
+                    <td className="td mono">{a.code}</td><td className="td">{a.name}</td><td className="td">{a.type}</td>
+                    <td className="td mono num">{bal > 0 ? fmt(bal) : "—"}</td>
+                    <td className="td mono num">{bal < 0 ? fmt(-bal) : "—"}</td>
+                  </tr>
+                ))}
+                {balances.length === 0 && <tr className="rowline"><td className="td py-6 text-center text-[var(--muted)]" colSpan={5}>No approved activity yet — reports will populate once vouchers are approved.</td></tr>}
+              </tbody>
+              <tfoot><tr style={{ borderTop: "2px solid var(--line)", background: "var(--surface2)" }}>
+                <td className="td font-bold" colSpan={3}>TOTALS</td>
+                <td className="td mono num font-bold">{fmt(tbD)}</td>
+                <td className="td mono num font-bold">{fmt(tbC)}</td>
+              </tr></tfoot>
+            </table>
+          )}
+          {reportTab === "Profit & Loss" && (
+            <div className="max-w-2xl">
+              {section("Income", income.map((x) => ({ label: `${x.a.code} — ${x.a.name}`, amt: x.amt })), "Total Income", totIncome)}
+              {section("Expenses", expenses.map((x) => ({ label: `${x.a.code} — ${x.a.name}`, amt: x.amt })), "Total Expenses", totExp)}
+              <div className="flex justify-between rounded-lg p-3 font-bold"
+                style={{ background: totIncome - totExp >= 0 ? "var(--green-bg)" : "var(--amber-bg)" }}>
+                <span>{totIncome - totExp >= 0 ? "Net Profit" : "Net Loss"}</span>
+                <span className="mono">Rs. {fmt(Math.abs(totIncome - totExp))}</span>
+              </div>
+            </div>
+          )}
+          {reportTab === "Balance Sheet" && (
+            <div className="max-w-2xl">
+              {section("Assets", assets.map((x) => ({ label: `${x.a.code} — ${x.a.name}`, amt: x.bal })), "Total Assets", totAssets)}
+              {section("Liabilities", liabs.map((x) => ({ label: `${x.a.code} — ${x.a.name}`, amt: -x.bal })), "Total Liabilities", liabs.reduce((s, x) => s - x.bal, 0))}
+              {section("Equity", [
+                ...equity.map((x) => ({ label: `${x.a.code} — ${x.a.name}`, amt: -x.bal })),
+                { label: "Net profit (to date)", amt: netProfitAllTime },
+              ], "Total Equity incl. profit", equity.reduce((s, x) => s - x.bal, 0) + netProfitAllTime)}
+              <div className="flex justify-between rounded-lg bg-[var(--surface2)] p-3 font-bold">
+                <span>Liabilities + Equity</span><span className="mono">Rs. {fmt(totLE)}</span>
+              </div>
+            </div>
+          )}
+        </section>
+      </div>
+    );
+  }
+
+  function renderSecurity() {
+    const matrix: [string, boolean, boolean, boolean][] = [
+      ["Create / edit vouchers", true, true, false],
+      ["Approve vouchers", true, false, false],
+      ["Reverse vouchers", true, false, false],
+      ["View ledger & reports", true, true, true],
+      ["Manage users & roles", true, false, false],
+      ["View audit log", true, true, false],
+    ];
+    const yn = (b: boolean) => b
+      ? <Check size={16} className="inline text-[var(--green-ink)]" />
+      : <X size={16} className="inline text-[var(--muted)]" />;
+    return (
+      <div className="space-y-5">
+        <section className="card overflow-x-auto">
+          <h2 className="p-4 pb-2 font-bold">Users</h2>
+          <table className="w-full min-w-[560px]">
+            <thead><tr><th className="th">Name</th><th className="th">Role</th><th className="th">Branch</th><th className="th">Status</th></tr></thead>
+            <tbody>
+              {users.map((u) => (
+                <tr key={u.key} className="rowline">
+                  <td className="td font-semibold [overflow-wrap:anywhere]">{u.name}</td>
+                  <td className="td">{u.role}</td><td className="td">{u.branch}</td>
+                  <td className="td"><span className="inline-block rounded-full px-2 py-0.5 text-[11px] font-bold"
+                    style={{ background: "var(--green-bg)", color: "var(--green-ink)" }}>{u.status}</span></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="flex flex-wrap items-end gap-3 border-t p-4" style={{ borderColor: "var(--line)" }}>
+            <div className="min-w-[180px] flex-1">
+              <label className="lbl" htmlFor="new-user-name">New user name</label>
+              <input id="new-user-name" className="inp" value={newUser.name}
+                onChange={(e) => setNewUser({ ...newUser, name: e.target.value })} placeholder="Full name" />
+            </div>
+            <div>
+              <label className="lbl" htmlFor="new-user-role">Role</label>
+              <select id="new-user-role" className="inp" value={newUser.role}
+                onChange={(e) => setNewUser({ ...newUser, role: e.target.value })}>
+                <option>Admin</option><option>Accountant</option><option>Viewer</option>
+              </select>
+            </div>
+            <div>
+              <label className="lbl" htmlFor="new-user-branch">Branch</label>
+              <select id="new-user-branch" className="inp" value={newUser.branch}
+                onChange={(e) => setNewUser({ ...newUser, branch: e.target.value })}>
+                {BRANCHES.map((b) => <option key={b}>{b}</option>)}
+              </select>
+            </div>
+            <button className="btn btn-primary" disabled={!newUser.name.trim() || busy} onClick={addUser}>
+              <Plus size={16} /> Add User
+            </button>
+          </div>
+        </section>
+
+        <section className="card overflow-x-auto">
+          <h2 className="p-4 pb-2 font-bold">Role matrix</h2>
+          <table className="w-full min-w-[520px]">
+            <thead><tr><th className="th">Permission</th><th className="th">Admin</th><th className="th">Accountant</th><th className="th">Viewer</th></tr></thead>
+            <tbody>
+              {matrix.map(([perm, a, ac, v]) => (
+                <tr key={perm} className="rowline">
+                  <td className="td">{perm}</td><td className="td">{yn(a)}</td><td className="td">{yn(ac)}</td><td className="td">{yn(v)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+
+        <section className="card overflow-x-auto">
+          <h2 className="flex items-center gap-2 p-4 pb-2 font-bold"><ShieldCheck size={18} /> Audit log</h2>
+          <table className="w-full min-w-[680px]">
+            <thead><tr><th className="th">Timestamp</th><th className="th">User</th><th className="th">Action</th>
+              <th className="th">Voucher</th><th className="th">Before / After Summary</th></tr></thead>
+            <tbody>
+              {audits.map((a) => (
+                <tr key={a.id} className="rowline">
+                  <td className="td mono whitespace-nowrap">{a.at}</td><td className="td">{a.user}</td>
+                  <td className="td font-semibold">{a.action}</td><td className="td mono">{a.voucherNo}</td>
+                  <td className="td [overflow-wrap:anywhere]">{a.summary}</td>
+                </tr>
+              ))}
+              {audits.length === 0 && <tr className="rowline"><td className="td py-6 text-center text-[var(--muted)]" colSpan={5}>No audit entries yet — voucher activity will be logged here.</td></tr>}
+            </tbody>
+          </table>
+        </section>
+      </div>
+    );
+  }
+
+  /* ---------------- modal pieces ---------------- */
+  const overlayCls = "fixed inset-0 z-40 overflow-y-auto bg-black/50 px-3 pb-6 pt-[max(1rem,var(--safe-area-inset-top))]";
+
+  function renderFormModal() {
+    if (!modal || (modal.mode !== "create" && modal.mode !== "edit")) return null;
+    const type = modal.type;
+    const isReceipt = type === "CRV" || type === "BRV";
+    const entrySide = isReceipt ? "Credit" : "Debit";
+    const entryAccounts = ACCOUNTS.filter((a) => a.code !== lockedAccount(type));
+    const setEntry = (i: number, patch: Partial<Entry>) =>
+      setForm((f) => ({ ...f, entries: f.entries.map((e, j) => (j === i ? { ...e, ...patch } : e)) }));
+    const setJv = (i: number, patch: Partial<JvLine>) =>
+      setForm((f) => ({ ...f, jvLines: f.jvLines.map((e, j) => (j === i ? { ...e, ...patch } : e)) }));
+    return (
+      <div className={overlayCls} role="dialog" aria-modal="true">
+        <div className="flex min-h-full items-center justify-center">
+          <div className="card w-full max-w-3xl p-5">
+            <div className="mb-4 flex items-start justify-between gap-3">
+              <h2 className="text-lg font-bold">
+                {modal.mode === "edit" ? `Edit ${modal.voucher?.no}` : `New ${TYPE_LABEL[type]} Entry`}
+              </h2>
+              <button className="btn btn-ghost btn-sm" aria-label="Close" onClick={() => setModal(null)}><X size={16} /></button>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div><label className="lbl" htmlFor="f-date">Date</label>
+                <input id="f-date" type="date" className="inp" value={form.date}
+                  onChange={(e) => setForm({ ...form, date: e.target.value })} /></div>
+              <div><label className="lbl" htmlFor="f-type">Voucher Type</label>
+                <input id="f-type" className="inp mono" value={type} disabled /></div>
+              <div><label className="lbl" htmlFor="f-branch">Branch *</label>
+                <select id="f-branch" className="inp" value={form.branch}
+                  onChange={(e) => setForm({ ...form, branch: e.target.value })}>
+                  <option value="">Select branch</option>
+                  {BRANCHES.map((b) => <option key={b}>{b}</option>)}
+                </select></div>
+            </div>
+
+            {type !== "JV" && (
+              <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                <div className="sm:col-span-1">
+                  <label className="lbl" htmlFor="f-locked">{isReceipt ? "Debit Account (locked)" : "Credit Account (locked)"}</label>
+                  {(type === "BRV" || type === "BPV") ? (
+                    <select id="f-locked" className="inp" value={form.bank}
+                      onChange={(e) => setForm({ ...form, bank: e.target.value })}>
+                      {ACCOUNTS.filter((a) => a.isBank).map((a) => (
+                        <option key={a.code} value={a.code}>{a.name} ({a.code})</option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input id="f-locked" className="inp" value={acctLabel(CASH)} disabled />
+                  )}
+                </div>
+                {(type === "BRV" || type === "BPV") && (
+                  <>
+                    <div><label className="lbl" htmlFor="f-cheque">Cheque / Instrument Ref</label>
+                      <input id="f-cheque" className="inp" value={form.chequeRef} placeholder="Optional"
+                        onChange={(e) => setForm({ ...form, chequeRef: e.target.value })} /></div>
+                    <div><label className="lbl" htmlFor="f-clearing">Clearing Date</label>
+                      <input id="f-clearing" type="date" className="inp" value={form.clearingDate}
+                        onChange={(e) => setForm({ ...form, clearingDate: e.target.value })} /></div>
+                  </>
+                )}
+              </div>
+            )}
+
+            <div className="mt-3">
+              <label className="lbl" htmlFor="f-desc">Description *</label>
+              <input id="f-desc" className="inp" value={form.description} placeholder="Narration for this voucher"
+                onChange={(e) => setForm({ ...form, description: e.target.value })} />
+            </div>
+
+            {type !== "JV" ? (
+              <div className="mt-4">
+                <h3 className="mb-2 font-bold">{entrySide} Entries</h3>
+                <div className="space-y-2">
+                  {form.entries.map((e, i) => (
+                    <div key={i} className="grid grid-cols-[1fr_auto] gap-2 sm:grid-cols-[1.4fr_1fr_140px_auto]">
+                      <select aria-label={`${entrySide} account ${i + 1}`} className="inp" value={e.account}
+                        onChange={(ev) => setEntry(i, { account: ev.target.value })}>
+                        {entryAccounts.map((a) => <option key={a.code} value={a.code}>{a.code} — {a.name}</option>)}
+                      </select>
+                      <input aria-label="Entry description" className="inp col-span-2 sm:col-span-1" placeholder="Description"
+                        value={e.narration} onChange={(ev) => setEntry(i, { narration: ev.target.value })} />
+                      <input aria-label={`${entrySide} amount`} className="inp mono num" type="number" min="0" step="0.01"
+                        placeholder="0.00" value={e.amount} onChange={(ev) => setEntry(i, { amount: ev.target.value })} />
+                      <button className="btn btn-ghost btn-sm self-center" aria-label="Delete entry"
+                        disabled={form.entries.length <= 1}
+                        onClick={() => setForm((f) => ({ ...f, entries: f.entries.filter((_, j) => j !== i) }))}>
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                <button className="btn btn-ghost btn-sm mt-2"
+                  onClick={() => setForm((f) => ({ ...f, entries: [...f.entries, { account: entryAccounts[0].code, narration: "", amount: "" }] }))}>
+                  <Plus size={14} /> Add {entrySide} Entry
+                </button>
+                <div className="mono mt-4 flex flex-wrap justify-end gap-6 border-t pt-3 text-sm font-bold" style={{ borderColor: "var(--line)" }}>
+                  <span>Total Debit: {fmt(entryTotal)}</span>
+                  <span>Total Credit: {fmt(entryTotal)}</span>
+                  <span style={{ color: entryTotal > 0 ? "var(--green-ink)" : "var(--amber-ink)" }}>
+                    {entryTotal > 0 ? "Balanced" : "Not Balanced"}
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <div className="mt-4">
+                <h3 className="mb-2 font-bold">Journal Lines</h3>
+                <div className="space-y-2">
+                  {form.jvLines.map((l, i) => (
+                    <div key={i} className="grid grid-cols-2 gap-2 sm:grid-cols-[1.4fr_1fr_120px_120px_auto]">
+                      <select aria-label={`Account ${i + 1}`} className="inp col-span-2 sm:col-span-1" value={l.account}
+                        onChange={(ev) => setJv(i, { account: ev.target.value })}>
+                        {ACCOUNTS.map((a) => <option key={a.code} value={a.code}>{a.code} — {a.name}</option>)}
+                      </select>
+                      <input aria-label="Line description" className="inp col-span-2 sm:col-span-1" placeholder="Description"
+                        value={l.narration} onChange={(ev) => setJv(i, { narration: ev.target.value })} />
+                      <input aria-label="Debit" className="inp mono num" type="number" min="0" step="0.01" placeholder="Debit"
+                        value={l.debit} onChange={(ev) => setJv(i, { debit: ev.target.value })} />
+                      <input aria-label="Credit" className="inp mono num" type="number" min="0" step="0.01" placeholder="Credit"
+                        value={l.credit} onChange={(ev) => setJv(i, { credit: ev.target.value })} />
+                      <button className="btn btn-ghost btn-sm self-center" aria-label="Delete line"
+                        disabled={form.jvLines.length <= 2}
+                        onClick={() => setForm((f) => ({ ...f, jvLines: f.jvLines.filter((_, j) => j !== i) }))}>
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                <button className="btn btn-ghost btn-sm mt-2"
+                  onClick={() => setForm((f) => ({ ...f, jvLines: [...f.jvLines, { account: ACCOUNTS[0].code, narration: "", debit: "", credit: "" }] }))}>
+                  <Plus size={14} /> Add Line
+                </button>
+                {jvBothSides && <p className="mt-2 text-sm font-semibold" style={{ color: "var(--red)" }}>
+                  A line cannot have both Debit and Credit.</p>}
+                <div className="mono mt-4 flex flex-wrap justify-end gap-6 border-t pt-3 text-sm font-bold" style={{ borderColor: "var(--line)" }}>
+                  <span>Total Debit: {fmt(jvDebit)}</span>
+                  <span>Total Credit: {fmt(jvCredit)}</span>
+                  <span style={{ color: jvDebit === jvCredit && jvDebit > 0 && !jvBothSides ? "var(--green-ink)" : "var(--red)" }}>
+                    {jvDebit === jvCredit && jvDebit > 0 && !jvBothSides ? "Balanced" : "Not Balanced"}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {!formValid && (
+              <p className="mt-3 text-sm text-[var(--muted)]">
+                {isJV
+                  ? "Save needs a branch, description, at least 2 active lines, and equal debit/credit totals above zero."
+                  : "Save needs a branch, description, and at least one entry with an amount above zero."}
+              </p>
+            )}
+            <div className="mt-5 flex justify-end gap-2">
+              <button className="btn btn-ghost" onClick={() => setModal(null)}>Cancel</button>
+              <button className="btn btn-primary" disabled={!formValid || busy} onClick={saveForm}>
+                {busy ? "Saving…" : "Save"}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  function voucherLinesTable(v: Voucher) {
+    return (
+      <table className="w-full min-w-[560px]">
+        <thead><tr><th className="th">Account Code</th><th className="th">Account Name</th><th className="th">Narration</th>
+          <th className="th num">Debit (Rs.)</th><th className="th num">Credit (Rs.)</th></tr></thead>
+        <tbody>
+          {v.lines.map((l, i) => (
+            <tr key={i} className="rowline">
+              <td className="td mono">{l.account}</td><td className="td">{acct(l.account)?.name || l.account}</td>
+              <td className="td [overflow-wrap:anywhere]">{l.narration}</td>
+              <td className="td mono num">{l.debit ? fmt(l.debit) : "—"}</td>
+              <td className="td mono num">{l.credit ? fmt(l.credit) : "—"}</td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot><tr style={{ borderTop: "2px solid var(--line)", background: "var(--surface2)" }}>
+          <td className="td font-bold" colSpan={3}>TOTALS:</td>
+          <td className="td mono num font-bold">{fmt(v.lines.reduce((s, l) => s + l.debit, 0))}</td>
+          <td className="td mono num font-bold">{fmt(v.lines.reduce((s, l) => s + l.credit, 0))}</td>
+        </tr></tfoot>
+      </table>
+    );
+  }
+
+  function renderViewModal() {
+    if (!modal || modal.mode !== "view" || !modal.voucher) return null;
+    const v = vouchers.find((x) => x.key === modal.voucher!.key) || modal.voucher;
+    const related = audits.filter((a) => a.voucherNo === v.no);
+    return (
+      <div className={overlayCls} role="dialog" aria-modal="true">
+        <div className="flex min-h-full items-center justify-center">
+          <div className="card w-full max-w-3xl p-5">
+            <div className="mb-3 flex items-start justify-between gap-3">
+              <h2 className="text-lg font-bold">{TYPE_LABEL[v.type]} · <span className="mono">{v.no}</span></h2>
+              <button className="btn btn-ghost btn-sm" aria-label="Close" onClick={() => setModal(null)}><X size={16} /></button>
+            </div>
+            <div className="mb-4 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+              <div><span className="lbl">Date</span><span className="mono">{v.date}</span></div>
+              <div><span className="lbl">Branch</span>{v.branch}</div>
+              <div><span className="lbl">Status</span>{badge(v.status)}</div>
+              <div><span className="lbl">Total Amount</span><span className="mono font-bold">Rs. {fmt(totalOf(v))}</span></div>
+              <div className="col-span-2"><span className="lbl">Description</span>
+                <span className="[overflow-wrap:anywhere]">{v.description}</span></div>
+              {v.chequeRef && <div><span className="lbl">Cheque / Instrument Ref</span>{v.chequeRef}</div>}
+              {v.clearingDate && <div><span className="lbl">Clearing Date</span><span className="mono">{v.clearingDate}</span></div>}
+              <div><span className="lbl">Prepared By</span>{v.preparedBy}</div>
+              <div><span className="lbl">Approved By</span>{v.status === "APPROVED" ? (v.approvedBy || "—") : "—"}</div>
+            </div>
+            <div className="overflow-x-auto">{voucherLinesTable(v)}</div>
+            <p className="mt-3 text-sm"><strong>Amount in Words:</strong> {amountInWords(totalOf(v))}</p>
+            <h3 className="mb-2 mt-5 font-bold">Audit history</h3>
+            {related.length ? (
+              <ul className="space-y-1 text-sm">
+                {related.map((a) => (
+                  <li key={a.id} className="[overflow-wrap:anywhere]">
+                    <span className="mono text-[var(--muted)]">{a.at}</span> · <strong>{a.action}</strong> by {a.user} — {a.summary}
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="text-sm text-[var(--muted)]">No audit entries for this voucher yet.</p>}
+            <div className="mt-5 flex flex-wrap justify-end gap-2">
+              {v.status === "CREATED" && (
+                <button className="btn btn-ghost" onClick={() => openEdit(v)}><Pencil size={15} /> Edit</button>
+              )}
+              <button className="btn btn-ghost" onClick={() => setModal({ mode: "print", type: v.type, voucher: v })}>
+                <Printer size={15} /> Print/Export</button>
+              <button className="btn btn-primary" onClick={() => setModal(null)}>Close</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  function printCopy(v: Voucher, label: string) {
+    return (
+      <div key={label} className="print-copy border p-5" style={{ borderColor: "var(--line)" }}>
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b pb-3" style={{ borderColor: "var(--line)" }}>
+          <div>
+            <div className="text-lg font-extrabold tracking-tight text-[var(--primary-dark)]">HashBooks ERP Sys</div>
+            <div className="font-semibold">Hash Feed Mills (Pvt) Ltd</div>
+            <div className="text-xs text-[var(--muted)]">Industrial Estate, Kasur, Punjab · Phone: 049-2760000 · accounts@hashfeedmills.example</div>
+          </div>
+          <div className="text-right">
+            <div className="inline-block rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider"
+              style={{ background: "var(--surface2)" }}>{label}</div>
+            <div className="mt-1 text-base font-bold">{TYPE_LABEL[v.type]} Voucher</div>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-2 py-3 text-sm sm:grid-cols-4">
+          <div><span className="lbl">Date</span><span className="mono">{v.date}</span></div>
+          <div><span className="lbl">Branch</span>{v.branch}</div>
+          <div><span className="lbl">Voucher No</span><span className="mono font-bold">{v.no}</span></div>
+          <div><span className="lbl">Status</span>{v.status}</div>
+          <div className="col-span-2"><span className="lbl">Description</span>
+            <span className="[overflow-wrap:anywhere]">{v.description}</span></div>
+          {v.chequeRef && <div><span className="lbl">Cheque / Instrument Ref</span>{v.chequeRef}</div>}
+          {v.clearingDate && <div><span className="lbl">Clearing Date</span><span className="mono">{v.clearingDate}</span></div>}
+        </div>
+        <div className="overflow-x-auto">{voucherLinesTable(v)}</div>
+        <p className="mt-3 text-sm"><strong>Amount in Words:</strong> {amountInWords(totalOf(v))}</p>
+        <div className="mt-8 grid grid-cols-3 gap-4 text-sm">
+          <div><div className="border-t pt-1" style={{ borderColor: "var(--ink)" }}>Prepared By</div>
+            <div className="font-semibold">{v.preparedBy}</div></div>
+          <div><div className="border-t pt-1" style={{ borderColor: "var(--ink)" }}>Approved By</div>
+            <div className="font-semibold">{v.status === "APPROVED" ? (v.approvedBy || "") : ""}</div></div>
+          <div><div className="border-t pt-1" style={{ borderColor: "var(--ink)" }}>Received By</div></div>
+        </div>
+        <p className="mt-5 text-[11px] text-[var(--muted)]">
+          Printed {new Date().toLocaleString()} · Computer-generated voucher from HashBooks ERP Sys; valid without a stamp. Please verify the amount in words before signing.
+        </p>
+      </div>
+    );
+  }
+
+  function renderPrintModal() {
+    if (!modal || modal.mode !== "print" || !modal.voucher) return null;
+    const v = vouchers.find((x) => x.key === modal.voucher!.key) || modal.voucher;
+    return (
+      <div className={`${overlayCls} print-overlay`} role="dialog" aria-modal="true">
+        <div className="flex min-h-full items-start justify-center">
+          <div className="print-sheet card w-full max-w-3xl bg-white p-4 sm:p-5">
+            <div className="no-print mb-4 flex flex-wrap items-center gap-2">
+              <h2 className="mr-auto font-bold">Print — {v.no}</h2>
+              <button className="subtab" style={printCopies === 1
+                ? { background: "var(--primary)", color: "#fff", borderColor: "var(--primary)" }
+                : { borderColor: "var(--line)" }} onClick={() => setPrintCopies(1)}>Single copy</button>
+              <button className="subtab" style={printCopies === 2
+                ? { background: "var(--primary)", color: "#fff", borderColor: "var(--primary)" }
+                : { borderColor: "var(--line)" }} onClick={() => setPrintCopies(2)}>2-up copies</button>
+              <button className="btn btn-ghost btn-sm" aria-label="Close print view" onClick={() => setModal(null)}><X size={16} /></button>
+            </div>
+            <p className="no-print mb-3 text-sm text-[var(--muted)]">
+              Use your browser&apos;s print command to print or save this voucher; app chrome is hidden automatically.
+            </p>
+            <div className="space-y-4">
+              {printCopy(v, "Office Copy")}
+              {printCopies === 2 && printCopy(v, "Recipient Copy")}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  /* ---------------- shell ---------------- */
+  return (
+    <div data-safe-area-inset-root="true" className="shell min-h-screen overflow-x-clip"
+      style={{ boxSizing: "border-box", paddingTop: "var(--safe-area-inset-top)", background: "var(--bg)" }}>
+      <header data-safe-area-sticky-top className="sticky z-30 border-b"
+        style={{ top: "var(--safe-area-inset-top)", background: "var(--primary-dark)", borderColor: "var(--primary-dark)" }}>
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-white">
+          <div className="flex items-center gap-2">
+            <BookOpen size={22} />
+            <span className="text-lg font-extrabold tracking-tight">HashBooks <span style={{ color: "var(--accent)" }}>ERP Sys</span></span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <label className="flex items-center gap-1.5">From
+              <input type="date" aria-label="Global from date" className="rounded-md px-2 py-1 text-sm text-black"
+                value={gFrom} onChange={(e) => setGFrom(e.target.value)} /></label>
+            <label className="flex items-center gap-1.5">To
+              <input type="date" aria-label="Global to date" className="rounded-md px-2 py-1 text-sm text-black"
+                value={gTo} onChange={(e) => setGTo(e.target.value)} /></label>
+            <button className="btn btn-sm bg-white/15 text-white hover:bg-white/25"
+              onClick={async () => { setLoading(true); await loadData(); showToast(offline ? "Refresh attempted — records API unavailable in preview." : "Data refreshed."); }}>
+              <RefreshCw size={15} className={loading ? "animate-spin" : ""} /> Refresh
+            </button>
+          </div>
+          <div className="ml-auto flex items-center gap-3">
+            <span className="flex items-center gap-2 text-sm font-semibold">
+              <span className="flex h-8 w-8 items-center justify-center rounded-full font-bold"
+                style={{ background: "var(--accent)", color: "#04211d" }}>Z</span>
+              Zunair <span className="hidden font-normal text-white/70 sm:inline">(Admin)</span>
+            </span>
+            <button className="btn btn-sm bg-white/15 text-white hover:bg-white/25" onClick={() => setSignedOut(true)}>
+              <LogOut size={15} /> Logout
+            </button>
+          </div>
+        </div>
+        <nav className="mx-auto flex max-w-7xl gap-1 overflow-x-auto px-4" aria-label="Modules">
+          {(["Dashboard", "Accounting", "Security"] as const).map((m) => (
+            <button key={m} className="tab"
+              style={module === m ? { background: "var(--bg)", color: "var(--ink)" } : { color: "#d7e6e1" }}
+              onClick={() => setModule(m)}>{m}</button>
+          ))}
+        </nav>
+      </header>
+
+      <main className="mx-auto max-w-7xl px-4 py-5">
+        {signedOut ? (
+          <div className="card mx-auto mt-10 max-w-md p-8 text-center">
+            <h1 className="text-2xl font-extrabold">Signed out</h1>
+            <p className="mt-2 text-sm text-[var(--muted)]">You have signed out of HashBooks ERP Sys (visual control).</p>
+            <button className="btn btn-primary mt-5" onClick={() => setSignedOut(false)}>Sign back in as Zunair</button>
+          </div>
+        ) : (
+          <>
+            <div className="mb-4 flex flex-wrap items-center gap-3">
+              <h1 className="text-[clamp(20px,3.5vw,28px)] font-extrabold tracking-tight">{heading}</h1>
+              {offline && !loading && (
+                <span className="rounded-full px-2.5 py-1 text-xs font-semibold"
+                  style={{ background: "var(--amber-bg)", color: "var(--amber-ink)" }}>
+                  Local test mode — data saved in this browser
+                </span>
+              )}
+              {loading && <span className="text-sm text-[var(--muted)]">Loading records…</span>}
+            </div>
+
+            {module === "Accounting" && (
+              <div className="mb-4 flex flex-wrap gap-2" role="tablist" aria-label="Accounting sections">
+                {(["Dashboard", "Accounts Ledger", "Vouchers", "Financial Reports"] as const).map((t) => (
+                  <button key={t} role="tab" aria-selected={acctTab === t} className="subtab"
+                    style={acctTab === t
+                      ? { background: "var(--primary)", color: "#fff", borderColor: "var(--primary)" }
+                      : { background: "var(--surface)", borderColor: "var(--line)" }}
+                    onClick={() => setAcctTab(t)}>{t}</button>
+                ))}
+              </div>
+            )}
+
+            {module === "Dashboard" && renderDashboard()}
+            {module === "Security" && renderSecurity()}
+            {module === "Accounting" && acctTab === "Dashboard" && renderDashboard()}
+            {module === "Accounting" && acctTab === "Vouchers" && renderVouchers()}
+            {module === "Accounting" && acctTab === "Accounts Ledger" && renderLedger()}
+            {module === "Accounting" && acctTab === "Financial Reports" && renderReports()}
+          </>
+        )}
+      </main>
+
+      {toast && (
+        <div className="fixed bottom-5 left-1/2 z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 rounded-lg px-4 py-3 text-center text-sm font-semibold text-white shadow-lg"
+          style={{ background: "var(--ink)" }} role="status">{toast}</div>
+      )}
+
+      {confirm && (
+        <div className={overlayCls} role="dialog" aria-modal="true">
+          <div className="flex min-h-full items-center justify-center">
+            <div className="card w-full max-w-md p-5">
+              <h2 className="text-lg font-bold">{confirm.kind === "approve" ? "Approve" : "Reverse"} {confirm.voucher.no}?</h2>
+              <p className="mt-2 text-sm text-[var(--muted)]">
+                {confirm.kind === "approve"
+                  ? `This locks the voucher against edits and posts Rs. ${fmt(totalOf(confirm.voucher))} to the accounts ledger.`
+                  : `This creates an offsetting reversal voucher for Rs. ${fmt(totalOf(confirm.voucher))}. The original stays APPROVED.`}
+              </p>
+              <div className="mt-5 flex justify-end gap-2">
+                <button className="btn btn-ghost" onClick={() => setConfirm(null)}>Cancel</button>
+                <button className="btn btn-primary" disabled={busy}
+                  onClick={() => (confirm.kind === "approve" ? doApprove(confirm.voucher) : doReverse(confirm.voucher))}>
+                  {busy ? "Working…" : confirm.kind === "approve" ? "Approve" : "Create reversal"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {renderFormModal()}
+      {renderViewModal()}
+      {renderPrintModal()}
+    </div>
+  );
+}
