@@ -1314,7 +1314,7 @@ export default function App() {
           </div>
         </div>
         <nav className="mx-auto flex max-w-7xl gap-1 overflow-x-auto px-4" aria-label="Modules">
-          {((currentUser?.role === "Admin" ? ["Dashboard", "Accounting", "Security"] : ["Dashboard", "Accounting"]) as const).map((m) => (
+          {(["Dashboard", "Accounting", "Security"] as const).filter((m) => m !== "Security" || currentUser?.role === "Admin").map((m) => (
             <button key={m} className="tab"
               style={module === m ? { background: "var(--bg)", color: "var(--ink)" } : { color: "#d7e6e1" }}
               onClick={() => setModule(m)}>{m}</button>
