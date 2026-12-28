@@ -74,50 +74,21 @@ function amountInWords(n: number): string {
    records, so numbering begins at 00001 per type + branch. */
 const L = (account: string, narration: string, debit = 0, credit = 0): Line => ({ account, narration, debit, credit });
 const MASTER_USERS: AppUser[] = [
-  { key: "master-u1", name: "Zunair", username: "zunair", password: "sha256:ef797c8118f02dfb649607dd5d3f8c7623048c9c063d532cc95c5ed7a898a64f", mustChangePassword: false, role: "Admin", branch: "Head Office", status: "Active" },
+  { key: "master-u1", name: "Zunair", username: "zunair", password: "", mustChangePassword: false, role: "Admin", branch: "Head Office", status: "Active" },
 ];
 
-/* Passwords are stored only as SHA-256 hashes (sha256:<hex>).
-   NOTE: client-side hashing is for the free test build; production
-   must hash server-side (bcrypt/argon2) with a real backend. */
-async function hashPassword(pw: string): Promise<string> {
-  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(pw));
-  return "sha256:" + Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-async function passwordMatches(stored: string, attempt: string): Promise<boolean> {
-  if (!stored) return false;
-  if (stored.startsWith("sha256:")) return stored === (await hashPassword(attempt));
-  return stored === attempt; // legacy plaintext, migrated on login
-}
-
-/* ---------------- records API ---------------- */
-/* Standalone localStorage storage (free Vercel test version).
-   Data is saved in this browser only. */
+/* Backend: Vercel Function /api/records -> Neon Postgres.
+   Passwords hashed server-side (scrypt), session in HttpOnly cookie. */
 async function api(action: string, args: Record<string, unknown>): Promise<any> {
-  const collection = String(args.collection || "items");
-  const storeKey = `hashbooks_${collection}`;
-  const read = (): { id: string; value: unknown }[] => {
-    try { return JSON.parse(localStorage.getItem(storeKey) || "[]"); } catch { return []; }
-  };
-  const write = (rows: { id: string; value: unknown }[]) =>
-    localStorage.setItem(storeKey, JSON.stringify(rows));
-  if (action === "records.list") return { records: read() };
-  if (action === "records.create") {
-    const rows = read();
-    const id = `local-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-    rows.push({ id, value: args.value });
-    write(rows);
-    return { id };
-  }
-  if (action === "records.replace") {
-    const rows = read();
-    const i = rows.findIndex((r) => r.id === args.id);
-    if (i >= 0) rows[i] = { id: String(args.id), value: args.value };
-    else rows.push({ id: String(args.id), value: args.value });
-    write(rows);
-    return { id: args.id };
-  }
-  throw new Error(`Unknown action ${action}`);
+  const res = await fetch("/api/records", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "same-origin",
+    body: JSON.stringify({ action, args }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  return data;
 }
 
 interface Entry { account: string; narration: string; amount: string }
@@ -194,26 +165,29 @@ export default function App() {
       uRecs.forEach((r) => { userRecIds.current[r.value.key] = r.id; });
       const mergedU = [...MASTER_USERS];
       uRecs.forEach((r) => {
-        const val: AppUser = { ...r.value, username: (r.value.username || r.value.name || "").toLowerCase(), password: r.value.password || "sha256:ef797c8118f02dfb649607dd5d3f8c7623048c9c063d532cc95c5ed7a898a64f", mustChangePassword: !!r.value.mustChangePassword };
+        const val: AppUser = { ...r.value, username: (r.value.username || r.value.name || "").toLowerCase(), password: "", mustChangePassword: !!r.value.mustChangePassword };
         const i = mergedU.findIndex((x) => x.key === val.key);
         if (i >= 0) mergedU[i] = val; else mergedU.push(val);
       });
       setUsers(mergedU);
-      const sessionUser = sessionStorage.getItem("hashbooks_session");
-      if (sessionUser) {
-        const found = mergedU.find((u) => u.username.toLowerCase() === sessionUser.toLowerCase() && u.status === "Active");
-        if (found) setCurrentUser(found);
-      }
       const aRecs = ((a.records || []) as { value: Audit }[]).map((r) => r.value);
       setAudits([...aRecs].sort((x, y) => y.at.localeCompare(x.at)));
       setOffline(false);
-    } catch {
-      setOffline(true);
+    } catch (e: any) {
+      if (!String(e?.message || "").includes("Not signed in")) setOffline(true);
     } finally {
       setLoading(false);
     }
   }
-  useEffect(() => { loadData(); }, []);
+  useEffect(() => {
+    (async () => {
+      try {
+        const me = await api("auth.me", {});
+        if (me.user) { setCurrentUser(me.user); await loadData(); return; }
+      } catch { /* not signed in */ }
+      setLoading(false);
+    })();
+  }, []);
 
   async function persistVoucher(v: Voucher): Promise<boolean> {
     if (offline) return false;
@@ -241,7 +215,7 @@ export default function App() {
     }
   }
   const savedMsg = (ok: boolean, what: string) =>
-    showToast(ok ? what : `${what} (could not save in browser storage)`);
+    showToast(ok ? what : `${what} (could not save to database)`);
 
   /* ---------------- derived ---------------- */
   const approved = useMemo(() => vouchers.filter((v) => v.status === "APPROVED"), [vouchers]);
@@ -405,52 +379,43 @@ export default function App() {
   }
   async function doLogin(e: any) {
     e.preventDefault();
-    const u = users.find((x) => x.username.toLowerCase() === loginForm.username.trim().toLowerCase());
-    if (!u || u.status !== "Active" || !(await passwordMatches(u.password, loginForm.password))) {
-      setLoginError("Invalid username or password."); return;
+    try {
+      const { user } = await api("auth.login", { username: loginForm.username.trim(), password: loginForm.password });
+      setLoginError(""); setCurrentUser(user);
+      if (user.mustChangePassword) window.history.replaceState(null, "", "#/change-password");
+      setLoginForm({ username: "", password: "" });
+      if (!user.mustChangePassword) await loadData();
+    } catch (err: any) {
+      setLoginError(err?.message || "Invalid username or password.");
     }
-    // migrate legacy plaintext to hash
-    let sessionUser = u;
-    if (!u.password.startsWith("sha256:")) {
-      sessionUser = { ...u, password: await hashPassword(loginForm.password) };
-      await persistUser(sessionUser);
-      setUsers((prev) => prev.map((x) => x.key === u.key ? sessionUser : x));
-    }
-    setLoginError(""); setCurrentUser(sessionUser);
-    // restricted force-change session when mustChangePassword is true:
-    // ERP routes stay blocked until password is changed (see render gate)
-    sessionStorage.setItem("hashbooks_session", sessionUser.username);
-    sessionStorage.setItem("hashbooks_force_change", sessionUser.mustChangePassword ? "1" : "0");
-    if (sessionUser.mustChangePassword) window.history.replaceState(null, "", "#/change-password");
-    setLoginForm({ username: "", password: "" });
   }
   function doLogout() {
-    sessionStorage.removeItem("hashbooks_session"); sessionStorage.removeItem("hashbooks_force_change");
+    api("auth.logout", {}).catch(() => {});
     setCurrentUser(null); setModule("Dashboard");
   }
   async function changeMyPassword() {
     if (!currentUser) return;
-    if (!(await passwordMatches(currentUser.password, pwForm.current))) { showToast("Current password is incorrect."); return; }
     if (pwForm.next.length < 6) { showToast("New password must be at least 6 characters."); return; }
     if (pwForm.next === pwForm.current) { showToast("New password cannot be the same as the temporary/current password."); return; }
     if (pwForm.next !== pwForm.confirm) { showToast("New password and confirm password do not match."); return; }
-    const updated = { ...currentUser, password: await hashPassword(pwForm.next), mustChangePassword: false };
-    sessionStorage.setItem("hashbooks_force_change", "0");
-    if (window.location.hash === "#/change-password") window.history.replaceState(null, "", window.location.pathname);
-    await persistUser(updated);
-    setUsers((prev) => prev.map((u) => u.key === updated.key ? updated : u));
-    setCurrentUser(updated); setPwForm({ current: "", next: "", confirm: "" });
-    await addAudit("PASSWORD_CHANGED", "—", `PASSWORD_CHANGED for ${updated.name} (${updated.username})`);
-    showToast("Password changed successfully.");
+    try {
+      const { user } = await api("auth.changePassword", { current: pwForm.current, next: pwForm.next });
+      if (window.location.hash === "#/change-password") window.history.replaceState(null, "", window.location.pathname);
+      setUsers((prev) => prev.map((u) => u.key === user.key ? user : u));
+      setCurrentUser(user); setPwForm({ current: "", next: "", confirm: "" });
+      await loadData();
+      await addAudit("PASSWORD_CHANGED", "—", `PASSWORD_CHANGED for ${user.name} (${user.username})`);
+      showToast("Password changed successfully.");
+    } catch (err: any) { showToast(err?.message || "Could not change password."); }
   }
   async function adminResetPassword(u: AppUser) {
     const np = window.prompt(`Set temporary password for ${u.name} (${u.username}). User must change it on next login:`);
     if (!np) return;
     if (np.length < 6) { showToast("Password must be at least 6 characters."); return; }
-    const updated = { ...u, password: await hashPassword(np), mustChangePassword: true };
+    const updated = { ...u, password: np, mustChangePassword: true };
     await persistUser(updated);
-    setUsers((prev) => prev.map((x) => x.key === u.key ? updated : x));
-    if (currentUser?.key === u.key) setCurrentUser(updated);
+    setUsers((prev) => prev.map((x) => x.key === u.key ? { ...updated, password: "" } : x));
+    if (currentUser?.key === u.key) setCurrentUser({ ...updated, password: "" });
     await addAudit("USER", "—", `Password reset for ${u.name} by ${currentUser?.name || "Admin"}`);
     showToast(`Temporary password set for ${u.name}. They must change it on next login.`);
   }
@@ -467,7 +432,7 @@ export default function App() {
       showToast("Username already exists. Choose another."); return;
     }
     setBusy(true);
-    const u: AppUser = { key: `u-${Date.now()}`, name: newUser.name.trim(), username: newUser.username.trim().toLowerCase(), password: await hashPassword(newUser.password), mustChangePassword: true, role: newUser.role, branch: newUser.branch, status: "Active" };
+    const u: AppUser = { key: `u-${Date.now()}`, name: newUser.name.trim(), username: newUser.username.trim().toLowerCase(), password: newUser.password, mustChangePassword: true, role: newUser.role, branch: newUser.branch, status: "Active" };
     let ok = false;
     if (!offline) {
       try {
@@ -475,7 +440,7 @@ export default function App() {
         userRecIds.current[u.key] = rec.id; ok = true;
       } catch { setOffline(true); }
     }
-    setUsers((prev) => [...prev, u]);
+    setUsers((prev) => [...prev, { ...u, password: "" }]);
     await addAudit("USER", "—", `User added: ${u.name} (${u.role}, ${u.branch})`);
     setNewUser({ name: "", username: "", password: "", role: "Accountant", branch: "Head Office" });
     setBusy(false);
@@ -1293,7 +1258,7 @@ export default function App() {
           {currentUser && !currentUser.mustChangePassword && (
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <button className="btn btn-sm bg-white/15 text-white hover:bg-white/25"
-              onClick={async () => { setLoading(true); await loadData(); showToast(offline ? "Refresh attempted — records API unavailable in preview." : "Data refreshed."); }}>
+              onClick={async () => { setLoading(true); await loadData(); showToast(offline ? "Backend unavailable." : "Data refreshed."); }}>
               <RefreshCw size={15} className={loading ? "animate-spin" : ""} /> Refresh
             </button>
           </div>
@@ -1368,7 +1333,7 @@ export default function App() {
               {offline && !loading && (
                 <span className="rounded-full px-2.5 py-1 text-xs font-semibold"
                   style={{ background: "var(--amber-bg)", color: "var(--amber-ink)" }}>
-                  Local test mode — data saved in this browser
+                  Backend connection problem — check Vercel/Neon
                 </span>
               )}
               {loading && <span className="text-sm text-[var(--muted)]">Loading records…</span>}
