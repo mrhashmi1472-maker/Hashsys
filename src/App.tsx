@@ -14,7 +14,7 @@ interface Voucher {
   chequeRef?: string; clearingDate?: string; reversalOf?: string; reversedBy?: string;
   preparedBy: string; approvedBy?: string;
 }
-interface AppUser { key: string; name: string; username: string; password: string; role: string; branch: string; status: string }
+interface AppUser { key: string; name: string; username: string; password: string; mustChangePassword?: boolean; role: string; branch: string; status: string }
 interface Audit { id: string; at: string; user: string; action: string; voucherNo: string; summary: string }
 
 const BRANCHES = ["Head Office", "Kasur Branch", "Lahore Branch"];
@@ -74,8 +74,21 @@ function amountInWords(n: number): string {
    records, so numbering begins at 00001 per type + branch. */
 const L = (account: string, narration: string, debit = 0, credit = 0): Line => ({ account, narration, debit, credit });
 const MASTER_USERS: AppUser[] = [
-  { key: "master-u1", name: "Zunair", username: "zunair", password: "12345678", role: "Admin", branch: "Head Office", status: "Active" },
+  { key: "master-u1", name: "Zunair", username: "zunair", password: "sha256:ef797c8118f02dfb649607dd5d3f8c7623048c9c063d532cc95c5ed7a898a64f", mustChangePassword: false, role: "Admin", branch: "Head Office", status: "Active" },
 ];
+
+/* Passwords are stored only as SHA-256 hashes (sha256:<hex>).
+   NOTE: client-side hashing is for the free test build; production
+   must hash server-side (bcrypt/argon2) with a real backend. */
+async function hashPassword(pw: string): Promise<string> {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(pw));
+  return "sha256:" + Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+async function passwordMatches(stored: string, attempt: string): Promise<boolean> {
+  if (!stored) return false;
+  if (stored.startsWith("sha256:")) return stored === (await hashPassword(attempt));
+  return stored === attempt; // legacy plaintext, migrated on login
+}
 
 /* ---------------- records API ---------------- */
 /* Standalone localStorage storage (free Vercel test version).
@@ -181,7 +194,7 @@ export default function App() {
       uRecs.forEach((r) => { userRecIds.current[r.value.key] = r.id; });
       const mergedU = [...MASTER_USERS];
       uRecs.forEach((r) => {
-        const val: AppUser = { ...r.value, username: (r.value.username || r.value.name || "").toLowerCase(), password: r.value.password || "12345678" };
+        const val: AppUser = { ...r.value, username: (r.value.username || r.value.name || "").toLowerCase(), password: r.value.password || "sha256:ef797c8118f02dfb649607dd5d3f8c7623048c9c063d532cc95c5ed7a898a64f", mustChangePassword: !!r.value.mustChangePassword };
         const i = mergedU.findIndex((x) => x.key === val.key);
         if (i >= 0) mergedU[i] = val; else mergedU.push(val);
       });
@@ -390,42 +403,56 @@ export default function App() {
       return true;
     } catch { return false; }
   }
-  function doLogin(e: any) {
+  async function doLogin(e: any) {
     e.preventDefault();
     const u = users.find((x) => x.username.toLowerCase() === loginForm.username.trim().toLowerCase());
-    if (!u || u.password !== loginForm.password || u.status !== "Active") {
+    if (!u || u.status !== "Active" || !(await passwordMatches(u.password, loginForm.password))) {
       setLoginError("Invalid username or password."); return;
     }
-    setLoginError(""); setCurrentUser(u);
-    sessionStorage.setItem("hashbooks_session", u.username);
+    // migrate legacy plaintext to hash
+    let sessionUser = u;
+    if (!u.password.startsWith("sha256:")) {
+      sessionUser = { ...u, password: await hashPassword(loginForm.password) };
+      await persistUser(sessionUser);
+      setUsers((prev) => prev.map((x) => x.key === u.key ? sessionUser : x));
+    }
+    setLoginError(""); setCurrentUser(sessionUser);
+    // restricted force-change session when mustChangePassword is true:
+    // ERP routes stay blocked until password is changed (see render gate)
+    sessionStorage.setItem("hashbooks_session", sessionUser.username);
+    sessionStorage.setItem("hashbooks_force_change", sessionUser.mustChangePassword ? "1" : "0");
+    if (sessionUser.mustChangePassword) window.history.replaceState(null, "", "#/change-password");
     setLoginForm({ username: "", password: "" });
   }
   function doLogout() {
-    sessionStorage.removeItem("hashbooks_session");
+    sessionStorage.removeItem("hashbooks_session"); sessionStorage.removeItem("hashbooks_force_change");
     setCurrentUser(null); setModule("Dashboard");
   }
   async function changeMyPassword() {
     if (!currentUser) return;
-    if (pwForm.current !== currentUser.password) { showToast("Current password is incorrect."); return; }
+    if (!(await passwordMatches(currentUser.password, pwForm.current))) { showToast("Current password is incorrect."); return; }
     if (pwForm.next.length < 6) { showToast("New password must be at least 6 characters."); return; }
+    if (pwForm.next === pwForm.current) { showToast("New password cannot be the same as the temporary/current password."); return; }
     if (pwForm.next !== pwForm.confirm) { showToast("New password and confirm password do not match."); return; }
-    const updated = { ...currentUser, password: pwForm.next };
+    const updated = { ...currentUser, password: await hashPassword(pwForm.next), mustChangePassword: false };
+    sessionStorage.setItem("hashbooks_force_change", "0");
+    if (window.location.hash === "#/change-password") window.history.replaceState(null, "", window.location.pathname);
     await persistUser(updated);
     setUsers((prev) => prev.map((u) => u.key === updated.key ? updated : u));
     setCurrentUser(updated); setPwForm({ current: "", next: "", confirm: "" });
-    await addAudit("USER", "—", `Password changed for ${updated.name}`);
+    await addAudit("PASSWORD_CHANGED", "—", `PASSWORD_CHANGED for ${updated.name} (${updated.username})`);
     showToast("Password changed successfully.");
   }
   async function adminResetPassword(u: AppUser) {
-    const np = window.prompt(`Set new password for ${u.name} (${u.username}):`);
+    const np = window.prompt(`Set temporary password for ${u.name} (${u.username}). User must change it on next login:`);
     if (!np) return;
     if (np.length < 6) { showToast("Password must be at least 6 characters."); return; }
-    const updated = { ...u, password: np };
+    const updated = { ...u, password: await hashPassword(np), mustChangePassword: true };
     await persistUser(updated);
     setUsers((prev) => prev.map((x) => x.key === u.key ? updated : x));
     if (currentUser?.key === u.key) setCurrentUser(updated);
     await addAudit("USER", "—", `Password reset for ${u.name} by ${currentUser?.name || "Admin"}`);
-    showToast(`Password updated for ${u.name}.`);
+    showToast(`Temporary password set for ${u.name}. They must change it on next login.`);
   }
   async function toggleUserStatus(u: AppUser) {
     if (u.key === "master-u1") { showToast("Main admin cannot be deactivated."); return; }
@@ -440,7 +467,7 @@ export default function App() {
       showToast("Username already exists. Choose another."); return;
     }
     setBusy(true);
-    const u: AppUser = { key: `u-${Date.now()}`, name: newUser.name.trim(), username: newUser.username.trim().toLowerCase(), password: newUser.password, role: newUser.role, branch: newUser.branch, status: "Active" };
+    const u: AppUser = { key: `u-${Date.now()}`, name: newUser.name.trim(), username: newUser.username.trim().toLowerCase(), password: await hashPassword(newUser.password), mustChangePassword: true, role: newUser.role, branch: newUser.branch, status: "Active" };
     let ok = false;
     if (!offline) {
       try {
@@ -596,7 +623,7 @@ export default function App() {
                 </button>
               )}
               <button className="btn btn-ghost" onClick={exportCsv}><Download size={16} /> Export CSV</button>
-              <button className="btn btn-primary" onClick={openCreate}><Plus size={16} /> New Entry</button>
+              <button className="btn text-white" style={{ background: "#15803D" }} onClick={openCreate}><Plus size={16} /> New Entry</button>
             </div>
           </div>
         </section>
@@ -847,7 +874,7 @@ export default function App() {
               {users.map((u) => (
                 <tr key={u.key} className="rowline">
                   <td className="td font-semibold [overflow-wrap:anywhere]">{u.name}</td>
-                  <td className="td mono">{u.username}</td>
+                  <td className="td mono">{u.username}{u.mustChangePassword ? <span className="ml-2 rounded-full px-2 py-0.5 text-[10px] font-bold" style={{ background: "var(--amber-bg)", color: "var(--amber-ink)" }}>MUST CHANGE PW</span> : null}</td>
                   <td className="td">{u.role}</td><td className="td">{u.branch}</td>
                   <td className="td"><span className="inline-block rounded-full px-2 py-0.5 text-[11px] font-bold"
                     style={u.status === "Active" ? { background: "var(--green-bg)", color: "var(--green-ink)" } : { background: "var(--amber-bg)", color: "var(--amber-ink)" }}>{u.status}</span></td>
@@ -871,9 +898,9 @@ export default function App() {
                 onChange={(e) => setNewUser({ ...newUser, username: e.target.value })} placeholder="e.g. ali" />
             </div>
             <div className="min-w-[150px]">
-              <label className="lbl" htmlFor="new-user-password">Password</label>
+              <label className="lbl" htmlFor="new-user-password">Temporary password</label>
               <input id="new-user-password" type="password" className="inp" value={newUser.password} autoComplete="new-password"
-                onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} placeholder="Min 6 characters" />
+                onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} placeholder="Temporary, min 6 chars" />
             </div>
             <div>
               <label className="lbl" htmlFor="new-user-role">Role</label>
@@ -1316,6 +1343,24 @@ export default function App() {
               </button>
             </div>
           </form>
+        ) : currentUser.mustChangePassword ? (
+          <div className="card mx-auto mt-10 max-w-md p-8">
+            <div className="text-center">
+              <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl text-2xl font-extrabold text-white" style={{ background: "#0F6E6E" }}>H</div>
+              <h1 className="text-2xl font-extrabold">Change Password</h1>
+              <p className="mt-1 text-sm text-[var(--muted)]">HashBooks ERP Sys — you are logged in with a temporary password. Set a new password to continue. ERP access is blocked until this is done.</p>
+            </div>
+            <div className="mt-6 space-y-4">
+              <div><label className="lbl">Current (temporary) password</label>
+                <input type="password" className="inp" autoFocus autoComplete="current-password" value={pwForm.current} onChange={(e) => setPwForm({ ...pwForm, current: e.target.value })} /></div>
+              <div><label className="lbl">New password</label>
+                <input type="password" className="inp" autoComplete="new-password" value={pwForm.next} onChange={(e) => setPwForm({ ...pwForm, next: e.target.value })} placeholder="Min 6 characters, not the temporary one" /></div>
+              <div><label className="lbl">Confirm new password</label>
+                <input type="password" className="inp" autoComplete="new-password" value={pwForm.confirm} onChange={(e) => setPwForm({ ...pwForm, confirm: e.target.value })} /></div>
+              <button className="btn w-full justify-center py-2.5 text-white" style={{ background: "#0F6E6E" }} onClick={changeMyPassword}>Set New Password</button>
+              <button className="btn btn-ghost w-full justify-center" onClick={doLogout}>Logout</button>
+            </div>
+          </div>
         ) : (
           <>
             <div className="mb-4 flex flex-wrap items-center gap-3">
