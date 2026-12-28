@@ -1288,25 +1288,30 @@ export default function App() {
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-white">
           <div className="flex items-center gap-2">
             <BookOpen size={28} />
-            <span className="text-2xl font-extrabold tracking-tight">HashBooks <span style={{ color: "var(--accent)" }}>ERP Sys</span></span>
+            <span className="text-2xl font-extrabold tracking-tight">HashBooks <span style={{ color: "#8FE3DC" }}>ERP Sys</span></span>
           </div>
+          {currentUser && !currentUser.mustChangePassword && (
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <button className="btn btn-sm bg-white/15 text-white hover:bg-white/25"
               onClick={async () => { setLoading(true); await loadData(); showToast(offline ? "Refresh attempted — records API unavailable in preview." : "Data refreshed."); }}>
               <RefreshCw size={15} className={loading ? "animate-spin" : ""} /> Refresh
             </button>
           </div>
+          )}
+          {currentUser && (
           <div className="ml-auto flex items-center gap-3">
             <span className="flex items-center gap-2 text-sm font-semibold">
               <span className="flex h-8 w-8 items-center justify-center rounded-full font-bold"
-                style={{ background: "var(--accent)", color: "#04211d" }}>{(currentUser?.name || "U").charAt(0).toUpperCase()}</span>
+                style={{ background: "#8FE3DC", color: "#04211d" }}>{(currentUser?.name || "U").charAt(0).toUpperCase()}</span>
               {currentUser?.name} <span className="hidden font-normal text-white/70 sm:inline">({currentUser?.role})</span>
             </span>
             <button className="btn btn-sm bg-white/15 text-white hover:bg-white/25" onClick={doLogout}>
               <LogOut size={15} /> Logout
             </button>
           </div>
+          )}
         </div>
+        {currentUser && !currentUser.mustChangePassword && (
         <nav className="mx-auto flex max-w-7xl gap-1 overflow-x-auto px-4" aria-label="Modules">
           {(["Dashboard", "Accounting", "Security"] as const).filter((m) => m !== "Security" || currentUser?.role === "Admin").map((m) => (
             <button key={m} className="tab"
@@ -1314,6 +1319,7 @@ export default function App() {
               onClick={() => setModule(m)}>{m}</button>
           ))}
         </nav>
+        )}
       </header>
 
       <main className="mx-auto max-w-7xl px-4 py-5">
