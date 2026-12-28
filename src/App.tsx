@@ -150,8 +150,8 @@ export default function App() {
   const [loginForm, setLoginForm] = useState({ username: "", password: "" });
   const [loginError, setLoginError] = useState("");
   const [pwForm, setPwForm] = useState({ current: "", next: "", confirm: "" });
-  const [gFrom, setGFrom] = useState(`${new Date().getFullYear()}-01-01`);
-  const [gTo, setGTo] = useState(`${new Date().getFullYear()}-12-31`);
+  const [gFrom] = useState(`${new Date().getFullYear()}-01-01`);
+  const [gTo] = useState(`${new Date().getFullYear()}-12-31`);
 
   const [statusFilter, setStatusFilter] = useState("All Status");
   const [search, setSearch] = useState("");
@@ -1287,16 +1287,10 @@ export default function App() {
         style={{ top: "var(--safe-area-inset-top)", background: "var(--primary-dark)", borderColor: "var(--primary-dark)" }}>
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-white">
           <div className="flex items-center gap-2">
-            <BookOpen size={22} />
-            <span className="text-lg font-extrabold tracking-tight">HashBooks <span style={{ color: "var(--accent)" }}>ERP Sys</span></span>
+            <BookOpen size={28} />
+            <span className="text-2xl font-extrabold tracking-tight">HashBooks <span style={{ color: "var(--accent)" }}>ERP Sys</span></span>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-sm">
-            <label className="flex items-center gap-1.5">From
-              <input type="date" aria-label="Global from date" className="rounded-md px-2 py-1 text-sm text-black"
-                value={gFrom} onChange={(e) => setGFrom(e.target.value)} /></label>
-            <label className="flex items-center gap-1.5">To
-              <input type="date" aria-label="Global to date" className="rounded-md px-2 py-1 text-sm text-black"
-                value={gTo} onChange={(e) => setGTo(e.target.value)} /></label>
             <button className="btn btn-sm bg-white/15 text-white hover:bg-white/25"
               onClick={async () => { setLoading(true); await loadData(); showToast(offline ? "Refresh attempted — records API unavailable in preview." : "Data refreshed."); }}>
               <RefreshCw size={15} className={loading ? "animate-spin" : ""} /> Refresh
