@@ -17,7 +17,8 @@ interface Voucher {
 interface AppUser { key: string; name: string; username: string; password: string; mustChangePassword?: boolean; role: string; branch: string; status: string }
 interface Audit { id: string; at: string; user: string; action: string; voucherNo: string; summary: string }
 
-const BRANCHES = ["Head Office", "Kasur Branch", "Lahore Branch"];
+const BRANCHES = ["Kasur Branch", "Lalyani Branch"];
+const normBranch = (b: string) => BRANCHES.includes(b) ? b : "Kasur Branch";
 const CASH = "50101-0001";
 const ABL = "50102-0001";
 interface Account { code: string; name: string; type: string; isBank?: boolean; isCash?: boolean; parent?: string; isHead?: boolean; active?: boolean }
@@ -85,7 +86,7 @@ function amountInWords(n: number): string {
    records, so numbering begins at 00001 per type + branch. */
 const L = (account: string, narration: string, debit = 0, credit = 0): Line => ({ account, narration, debit, credit });
 const MASTER_USERS: AppUser[] = [
-  { key: "master-u1", name: "Zunair", username: "zunair", password: "", mustChangePassword: false, role: "Admin", branch: "Head Office", status: "Active" },
+  { key: "master-u1", name: "Zunair", username: "zunair", password: "", mustChangePassword: false, role: "Admin", branch: "Kasur Branch", status: "Active" },
 ];
 
 /* Backend: Vercel Function /api/records -> Neon Postgres.
@@ -109,7 +110,7 @@ interface FormState {
   chequeRef: string; clearingDate: string; entries: Entry[]; jvLines: JvLine[];
 }
 const blankForm = (): FormState => ({
-  date: today(), branch: "Head Office", description: "", bank: ABL, chequeRef: "", clearingDate: "",
+  date: today(), branch: "Kasur Branch", description: "", bank: ABL, chequeRef: "", clearingDate: "",
   entries: [{ account: "40101-0001", narration: "", amount: "" }],
   jvLines: [
     { account: "30101-0001", narration: "", debit: "", credit: "" },
@@ -156,7 +157,7 @@ export default function App() {
   const [ledgerFrom, setLedgerFrom] = useState(`${new Date().getFullYear()}-01-01`);
   const [ledgerTo, setLedgerTo] = useState(`${new Date().getFullYear()}-12-31`);
   const [reportTab, setReportTab] = useState<"Trial Balance" | "Profit & Loss" | "Balance Sheet">("Trial Balance");
-  const [newUser, setNewUser] = useState({ name: "", username: "", password: "", role: "Accountant", branch: "Head Office" });
+  const [newUser, setNewUser] = useState({ name: "", username: "", password: "", role: "Accountant", branch: "Kasur Branch" });
 
   const voucherRecIds = useRef<Record<string, string>>({});
   const accountRecIds = useRef<Record<string, string>>({});
@@ -177,7 +178,7 @@ export default function App() {
       const merged: Voucher[] = [];
       vRecs.forEach((r) => {
         const i = merged.findIndex((x) => x.key === r.value.key);
-        if (i >= 0) merged[i] = r.value; else merged.push(r.value);
+        if (i >= 0) merged[i] = r.value; else merged.push({ ...r.value, branch: normBranch(r.value.branch) });
       });
       setVouchers(merged);
       const acRecs = (ac.records || []) as { id: string; value: Account }[];
@@ -205,7 +206,7 @@ export default function App() {
       uRecs.forEach((r) => { userRecIds.current[r.value.key] = r.id; });
       const mergedU = [...MASTER_USERS];
       uRecs.forEach((r) => {
-        const val: AppUser = { ...r.value, username: (r.value.username || r.value.name || "").toLowerCase(), password: "", mustChangePassword: !!r.value.mustChangePassword };
+        const val: AppUser = { ...r.value, username: (r.value.username || r.value.name || "").toLowerCase(), password: "", mustChangePassword: !!r.value.mustChangePassword, branch: normBranch(r.value.branch) };
         const i = mergedU.findIndex((x) => x.key === val.key);
         if (i >= 0) mergedU[i] = val; else mergedU.push(val);
       });
@@ -548,7 +549,7 @@ export default function App() {
     }
     setUsers((prev) => [...prev, { ...u, password: "" }]);
     await addAudit("USER", "—", `User added: ${u.name} (${u.role}, ${u.branch})`);
-    setNewUser({ name: "", username: "", password: "", role: "Accountant", branch: "Head Office" });
+    setNewUser({ name: "", username: "", password: "", role: "Accountant", branch: "Kasur Branch" });
     setBusy(false);
     savedMsg(ok, `User ${u.name} added.`);
   }
