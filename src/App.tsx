@@ -579,7 +579,6 @@ export default function App() {
       { label: "Receipts", value: `Rs. ${fmt(receipts)}`, sub: "Approved, this year", badge: "CRV + BRV", icon: <Plus size={20} />, bg: "linear-gradient(135deg,#3b82f6,#2563eb)" },
       { label: "Payments", value: `Rs. ${fmt(payments)}`, sub: "Approved, this year", badge: "CPV + BPV", icon: <Undo2 size={20} />, bg: "linear-gradient(135deg,#fb923c,#ea580c)" },
       { label: "Total Vouchers", value: String(vouchers.length), sub: `${approved.length} approved`, badge: "All types", icon: <FileText size={20} />, bg: "linear-gradient(135deg,#06b6d4,#0284c7)" },
-      { label: "Pending Approval", value: String(pending), sub: "Created, not approved", badge: pending > 0 ? "⚠ Alert" : "Clear", icon: <Check size={20} />, bg: "linear-gradient(135deg,#ec4899,#db2777)" },
     ];
     return (
       <div className="space-y-5">
@@ -588,11 +587,11 @@ export default function App() {
           <span className="rounded-md bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-500">Live data</span>
           <button className="btn btn-ghost btn-sm ml-auto" onClick={loadData}><RefreshCw size={14} /> Refresh</button>
         </div>
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
           {kpis.map((k) => (
             <div key={k.label} className="rounded-2xl px-4 py-3 text-white shadow-lg" style={{ background: k.bg }}>
-              <div className="text-[11px] font-bold uppercase tracking-wider text-white/90">{k.label}</div>
-              <div className="mt-0.5 break-words text-[18px] font-extrabold leading-tight">{k.value}</div>
+              <div className="text-[14px] font-bold uppercase tracking-wider text-white/95">{k.label}</div>
+              <div className="mt-0.5 break-words text-[20px] font-extrabold leading-tight">{k.value}</div>
             </div>
           ))}
         </div>
