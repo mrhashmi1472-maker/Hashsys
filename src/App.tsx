@@ -588,7 +588,7 @@ export default function App() {
                 </button>
               )}
               <button className="btn btn-ghost" onClick={exportCsv}><Download size={16} /> Export CSV</button>
-              <button className="btn text-white" style={{ background: "#15803D" }} onClick={openCreate}><Plus size={16} /> New Entry</button>
+              <button className="btn text-white" style={{ background: "#16a34a" }} onClick={openCreate}><Plus size={16} /> New Entry</button>
             </div>
           </div>
         </section>
@@ -1253,7 +1253,7 @@ export default function App() {
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-white">
           <div className="flex items-center gap-2">
             <BookOpen size={28} />
-            <span className="text-2xl font-extrabold tracking-tight">HashBooks <span style={{ color: "#8FE3DC" }}>ERP Sys</span></span>
+            <span className="text-2xl font-extrabold tracking-tight">HashBooks <span style={{ color: "#93c5fd" }}>ERP Sys</span></span>
           </div>
           {currentUser && !currentUser.mustChangePassword && (
           <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -1267,7 +1267,7 @@ export default function App() {
           <div className="ml-auto flex items-center gap-3">
             <span className="flex items-center gap-2 text-sm font-semibold">
               <span className="flex h-8 w-8 items-center justify-center rounded-full font-bold"
-                style={{ background: "#8FE3DC", color: "#04211d" }}>{(currentUser?.name || "U").charAt(0).toUpperCase()}</span>
+                style={{ background: "#93c5fd", color: "#04211d" }}>{(currentUser?.name || "U").charAt(0).toUpperCase()}</span>
               {currentUser?.name} <span className="hidden font-normal text-white/70 sm:inline">({currentUser?.role})</span>
             </span>
             <button className="btn btn-sm bg-white/15 text-white hover:bg-white/25" onClick={doLogout}>
@@ -1311,7 +1311,7 @@ export default function App() {
         ) : currentUser.mustChangePassword ? (
           <div className="card mx-auto mt-10 max-w-md p-8">
             <div className="text-center">
-              <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl text-2xl font-extrabold text-white" style={{ background: "#0F6E6E" }}>H</div>
+              <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl text-2xl font-extrabold text-white" style={{ background: "#2563eb" }}>H</div>
               <h1 className="text-2xl font-extrabold">Change Password</h1>
               <p className="mt-1 text-sm text-[var(--muted)]">HashBooks ERP Sys — you are logged in with a temporary password. Set a new password to continue. ERP access is blocked until this is done.</p>
             </div>
@@ -1322,14 +1322,14 @@ export default function App() {
                 <input type="password" className="inp" autoComplete="new-password" value={pwForm.next} onChange={(e) => setPwForm({ ...pwForm, next: e.target.value })} placeholder="Min 6 characters, not the temporary one" /></div>
               <div><label className="lbl">Confirm new password</label>
                 <input type="password" className="inp" autoComplete="new-password" value={pwForm.confirm} onChange={(e) => setPwForm({ ...pwForm, confirm: e.target.value })} /></div>
-              <button className="btn w-full justify-center py-2.5 text-white" style={{ background: "#0F6E6E" }} onClick={changeMyPassword}>Set New Password</button>
+              <button className="btn w-full justify-center py-2.5 text-white" style={{ background: "#2563eb" }} onClick={changeMyPassword}>Set New Password</button>
               <button className="btn btn-ghost w-full justify-center" onClick={doLogout}>Logout</button>
             </div>
           </div>
         ) : (
           <>
             <div className="mb-4 flex flex-wrap items-center gap-3">
-              <h1 className="text-[clamp(20px,3.5vw,28px)] font-extrabold tracking-tight">{heading}</h1>
+              <h1 className="text-[clamp(24px,4vw,36px)] font-extrabold tracking-tight">{heading}</h1>
               {offline && !loading && (
                 <span className="rounded-full px-2.5 py-1 text-xs font-semibold"
                   style={{ background: "var(--amber-bg)", color: "var(--amber-ink)" }}>
