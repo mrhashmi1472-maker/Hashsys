@@ -34,7 +34,16 @@ const SEED_ACCOUNTS: Account[] = [
   { code: "40101-0001", name: "Sales - Feed", type: "Income" },
   { code: "40102-0001", name: "Other Income", type: "Income" },
   { code: "60101-0001", name: "Purchases - Raw Material", type: "Expense" },
-  { code: "70101-0001", name: "Salaries Expense", type: "Expense" },
+  { code: "70101-0001", name: "Salaries", type: "Expense", isHead: true },
+  { code: "70101-0002", name: "Saeed Ahmad Shan - Accounts Manager", type: "Expense", parent: "70101-0001" },
+  { code: "70101-0003", name: "Zunair Hashmi - Account Assistant", type: "Expense", parent: "70101-0001" },
+  { code: "70101-0004", name: "Hassan Ali - Accounts Assistant", type: "Expense", parent: "70101-0001" },
+  { code: "70101-0005", name: "Junaid Ali - Accounts Assistant", type: "Expense", parent: "70101-0001" },
+  { code: "70102-0000", name: "Overtime", type: "Expense", isHead: true },
+  { code: "70102-0001", name: "Saeed Ahmad Shan - Accounts Manager", type: "Expense", parent: "70102-0000" },
+  { code: "70102-0002", name: "Zunair Hashmi - Account Assistant", type: "Expense", parent: "70102-0000" },
+  { code: "70102-0003", name: "Hassan Ali - Accounts Assistant", type: "Expense", parent: "70102-0000" },
+  { code: "70102-0004", name: "Junaid Ali - Accounts Assistant", type: "Expense", parent: "70102-0000" },
   { code: "70201-0001", name: "Rent Expense", type: "Expense" },
   { code: "70301-0001", name: "Utilities Expense", type: "Expense" },
   { code: "70427-0017", name: "Generator Maintenance Exp", type: "Expense" },
@@ -175,6 +184,16 @@ export default function App() {
       if (acRecs.length) {
         const byCode = new Map<string, Account>();
         acRecs.forEach((r) => { accountRecIds.current[r.value.code] = r.id; byCode.set(r.value.code, r.value); });
+        for (const seed of SEED_ACCOUNTS) {
+          const existing = byCode.get(seed.code);
+          if (!existing) {
+            byCode.set(seed.code, seed);
+            try { const rec = await api("records.create", { collection: "accounts", value: seed, idempotency_key: `hb-acct-${seed.code}` }); accountRecIds.current[seed.code] = rec.id; } catch {}
+          } else if (seed.code === "70101-0001" && (!existing.isHead || existing.name !== "Salaries")) {
+            const upd = { ...existing, name: "Salaries", isHead: true }; byCode.set(seed.code, upd);
+            try { await api("records.replace", { collection: "accounts", id: accountRecIds.current[seed.code], value: upd }); } catch {}
+          }
+        }
         setAccounts([...byCode.values()].sort((x, y) => x.code.localeCompare(y.code)));
       } else {
         for (const seed of SEED_ACCOUNTS) {
