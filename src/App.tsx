@@ -420,8 +420,20 @@ export default function App() {
   }
   async function saveAccount() {
     if (!acctForm) return;
-    const code = acctForm.code.trim(), name = acctForm.name.trim();
-    if (!code || !name) { showToast("Account code and name are required."); return; }
+    let code = acctForm.code.trim(); const name = acctForm.name.trim();
+    if (!name) { showToast("Account name is required."); return; }
+    if (!code && acctForm.original) code = acctForm.original;
+    if (!code) {
+      if (acctForm.parent) {
+        const prefix = acctForm.parent.split("-")[0];
+        const usedSuffix = accounts.filter((a) => a.code.startsWith(prefix + "-")).map((a) => parseInt(a.code.split("-")[1] || "0", 10)).filter((n) => !isNaN(n));
+        code = `${prefix}-${String((usedSuffix.length ? Math.max(...usedSuffix) : 0) + 1).padStart(4, "0")}`;
+      } else {
+        const prefixes = accounts.filter((a) => a.type === acctForm.type).map((a) => parseInt(a.code.split("-")[0], 10)).filter((n) => !isNaN(n));
+        const base = { Asset: 30101, Liability: 20101, Equity: 10101, Income: 40101, Expense: 70101 }[acctForm.type] || 70101;
+        code = `${(prefixes.length ? Math.max(...prefixes) : base - 1) + 1}-0001`;
+      }
+    }
     const dup = accounts.find((a) => a.code === code && a.code !== acctForm.original);
     if (dup) { showToast(`Code ${code} already exists (${dup.name}).`); return; }
     if (acctForm.parent === code) { showToast("Account cannot be under itself."); return; }
@@ -1511,7 +1523,7 @@ export default function App() {
           <div className="card w-full max-w-md p-5">
             <h2 className="text-lg font-bold">{acctForm.original ? "Edit Account" : "New Account"}</h2>
             <div className="mt-4 space-y-3">
-              <div><label className="lbl">Account Code</label><input className="inp mono" autoFocus placeholder="e.g. 70428-0001" value={acctForm.code} onChange={(e) => setAcctForm({ ...acctForm, code: e.target.value })} /></div>
+              <div><label className="lbl">Account Code (empty = auto)</label><input className="inp mono" autoFocus placeholder="Leave empty to auto-generate related code" value={acctForm.code} onChange={(e) => setAcctForm({ ...acctForm, code: e.target.value })} /></div>
               <div><label className="lbl">Account Name</label><input className="inp" placeholder="e.g. Diesel Expense" value={acctForm.name} onChange={(e) => setAcctForm({ ...acctForm, name: e.target.value })} /></div>
               <div><label className="lbl">Under Head / Sub-Head (move)</label>
                 <select className="inp" value={acctForm.parent} onChange={(e) => setAcctForm({ ...acctForm, parent: e.target.value })}>
