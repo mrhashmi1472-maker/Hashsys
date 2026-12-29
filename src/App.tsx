@@ -572,22 +572,32 @@ export default function App() {
       t, total: approved.filter((v) => v.type === t && inRange(v)).reduce((s, v) => s + totalOf(v), 0),
     }));
     const maxBar = Math.max(1, ...byType.map((x) => x.total));
+    const pending = vouchers.filter((v) => v.status === "CREATED").length;
     const kpis = [
-      { label: "Total Vouchers", value: String(vouchers.length), icon: <FileText size={18} /> },
-      { label: "Created / Approved", value: `${vouchers.filter((v) => v.status === "CREATED").length} / ${approved.length}`, icon: <Check size={18} /> },
-      { label: "Cash Balance", value: `Rs. ${fmt(balanceOf(CASH))}`, icon: <Wallet size={18} /> },
-      { label: "Bank Balance", value: `Rs. ${fmt(bankBalance)}`, icon: <Landmark size={18} /> },
-      { label: "Receipts (range)", value: `Rs. ${fmt(receipts)}`, icon: <Plus size={18} /> },
-      { label: "Payments (range)", value: `Rs. ${fmt(payments)}`, icon: <Undo2 size={18} /> },
+      { label: "Cash Balance", value: `Rs. ${fmt(balanceOf(CASH))}`, sub: "Cash in Hand", badge: "Live", icon: <Wallet size={20} />, bg: "linear-gradient(135deg,#22c55e,#059669)" },
+      { label: "Bank Balance", value: `Rs. ${fmt(bankBalance)}`, sub: "All bank accounts", badge: "Live", icon: <Landmark size={20} />, bg: "linear-gradient(135deg,#a855f7,#7c3aed)" },
+      { label: "Receipts", value: `Rs. ${fmt(receipts)}`, sub: "Approved, this year", badge: "CRV + BRV", icon: <Plus size={20} />, bg: "linear-gradient(135deg,#3b82f6,#2563eb)" },
+      { label: "Payments", value: `Rs. ${fmt(payments)}`, sub: "Approved, this year", badge: "CPV + BPV", icon: <Undo2 size={20} />, bg: "linear-gradient(135deg,#fb923c,#ea580c)" },
+      { label: "Total Vouchers", value: String(vouchers.length), sub: `${approved.length} approved`, badge: "All types", icon: <FileText size={20} />, bg: "linear-gradient(135deg,#06b6d4,#0284c7)" },
+      { label: "Pending Approval", value: String(pending), sub: "Created, not approved", badge: pending > 0 ? "⚠ Alert" : "Clear", icon: <Check size={20} />, bg: "linear-gradient(135deg,#ec4899,#db2777)" },
     ];
     return (
       <div className="space-y-5">
-        <div className="kpi-grid grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
+        <div className="flex items-center gap-3">
+          <h2 className="text-xl font-extrabold text-gray-900">Dashboard Overview</h2>
+          <span className="rounded-md bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-500">Live data</span>
+          <button className="btn btn-ghost btn-sm ml-auto" onClick={loadData}><RefreshCw size={14} /> Refresh</button>
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
           {kpis.map((k) => (
-            <div key={k.label} className="card kpi p-4 pt-5">
-              <div className="flex items-center gap-2 text-[var(--primary)]">{k.icon}
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--muted)]">{k.label}</span></div>
-              <div className="mono mt-2 text-[clamp(15px,2.4vw,20px)] font-bold break-words">{k.value}</div>
+            <div key={k.label} className="rounded-2xl p-4 text-white shadow-lg" style={{ background: k.bg }}>
+              <div className="flex items-start justify-between">
+                <span className="rounded-lg bg-white/25 p-2">{k.icon}</span>
+                <span className="rounded-full bg-white/25 px-2 py-0.5 text-[11px] font-semibold">{k.badge}</span>
+              </div>
+              <div className="mt-3 text-[11px] font-bold uppercase tracking-wider text-white/90">{k.label}</div>
+              <div className="mt-0.5 break-words text-[22px] font-extrabold leading-tight">{k.value}</div>
+              <div className="mt-1 text-xs text-white/85">{k.sub}</div>
             </div>
           ))}
         </div>
