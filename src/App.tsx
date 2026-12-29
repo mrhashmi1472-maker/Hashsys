@@ -730,7 +730,7 @@ export default function App() {
                         <button className="btn btn-ghost btn-sm" onClick={() => openEdit(v)}><Pencil size={15} /></button>
                       )}
                       <button className="btn btn-sm text-white" style={{ background: "#334155" }} title="View" onClick={() => setModal({ mode: "view", type: v.type, voucher: v })}><Eye size={15} /></button>
-                      <button className="btn btn-sm text-white" style={{ background: "#2563eb" }} title="Print" onClick={() => setModal({ mode: "print", type: v.type, voucher: v })}><Printer size={15} /></button>
+                      <button className="btn btn-sm text-white" style={{ background: "#2563eb" }} title="Print" onClick={() => printVoucher(v)}><Printer size={15} /></button>
                       
                       {v.status === "APPROVED" && !v.reversedBy && !v.reversalOf && (
                         <button className="btn btn-ghost btn-sm" onClick={() => setConfirm({ kind: "reverse", voucher: v })}><Undo2 size={15} /></button>
@@ -1318,30 +1318,26 @@ export default function App() {
     );
   }
 
+  function printVoucher(v: Voucher) {
+    setPrintCopies(2); setModal({ mode: "print", type: v.type, voucher: v });
+    window.setTimeout(() => { window.print(); }, 350);
+    window.onafterprint = () => { setModal(null); window.onafterprint = null; };
+  }
   function printCopy(v: Voucher, label: string) {
     return (
       <div key={label} className="print-copy border p-5" style={{ borderColor: "var(--line)" }}>
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b pb-3" style={{ borderColor: "var(--line)" }}>
-          <div>
-            <div className="text-lg font-extrabold tracking-tight text-[var(--primary-dark)]">HashBooks ERP Sys</div>
-            <div className="font-semibold">Hash Feed Mills (Pvt) Ltd</div>
-            <div className="text-xs text-[var(--muted)]">Industrial Estate, Kasur, Punjab · Phone: 049-2760000 · accounts@hashfeedmills.example</div>
-          </div>
-          <div className="text-right">
-            <div className="inline-block rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider"
-              style={{ background: "var(--surface2)" }}>{label}</div>
-            <div className="mt-1 text-base font-bold">{TYPE_LABEL[v.type]} Voucher</div>
-          </div>
+        <div className="border-b pb-2 text-center" style={{ borderColor: "var(--line)" }}>
+          <div className="text-xl font-extrabold uppercase tracking-wide">Hash Feed Mills (Pvt) Ltd</div>
+          <div className="text-xs text-[var(--muted)]">Industrial Estate, Kasur, Punjab · Phone: 049-2760000</div>
+          <div className="mt-1 text-base font-bold uppercase underline">{TYPE_LABEL[v.type]} Voucher</div>
         </div>
-        <div className="grid grid-cols-2 gap-2 py-3 text-sm sm:grid-cols-4">
-          <div><span className="lbl">Date</span><span className="mono">{v.date}</span></div>
-          <div><span className="lbl">Branch</span>{v.branch}</div>
-          <div><span className="lbl">Voucher No</span><span className="mono font-bold">{v.no}</span></div>
-          <div><span className="lbl">Status</span>{v.status}</div>
-          <div className="col-span-2"><span className="lbl">Description</span>
-            <span className="[overflow-wrap:anywhere]">{v.description}</span></div>
-          {v.chequeRef && <div><span className="lbl">Cheque / Instrument Ref</span>{v.chequeRef}</div>}
-          {v.clearingDate && <div><span className="lbl">Clearing Date</span><span className="mono">{v.clearingDate}</span></div>}
+        <div className="py-2 text-sm">
+          <div>Date: <span className="mono">{fmtDate(v.date)}</span></div>
+          <div>Voucher No: <span className="mono font-bold">{v.no}</span></div>
+          <div>Branch: {v.branch}</div>
+          <div>Status: {v.status}</div>
+          {v.chequeRef && <div>Cheque / Instrument Ref: {v.chequeRef}</div>}
+          {v.clearingDate && <div>Clearing Date: <span className="mono">{fmtDate(v.clearingDate)}</span></div>}
         </div>
         <div className="overflow-x-auto">{voucherLinesTable(v)}</div>
         <p className="mt-3 text-sm"><strong>Amount in Words:</strong> {amountInWords(totalOf(v))}</p>
@@ -1353,7 +1349,7 @@ export default function App() {
           <div><div className="border-t pt-1" style={{ borderColor: "var(--ink)" }}>Received By</div></div>
         </div>
         <p className="mt-5 text-[11px] text-[var(--muted)]">
-          Printed {new Date().toLocaleString()} · Computer-generated voucher from HashBooks ERP Sys; valid without a stamp. Please verify the amount in words before signing.
+          **This is a system generated voucher and does not require a signature or stamp.**<br />Printed on: {new Date().toLocaleString()} ({label})
         </p>
       </div>
     );
@@ -1366,22 +1362,9 @@ export default function App() {
       <div className={`${overlayCls} print-overlay`} role="dialog" aria-modal="true">
         <div className="flex min-h-full items-start justify-center">
           <div className="print-sheet card w-full max-w-3xl bg-white p-4 sm:p-5">
-            <div className="no-print mb-4 flex flex-wrap items-center gap-2">
-              <h2 className="mr-auto font-bold">Print — {v.no}</h2>
-              <button className="subtab" style={printCopies === 1
-                ? { background: "var(--primary)", color: "#fff", borderColor: "var(--primary)" }
-                : { borderColor: "var(--line)" }} onClick={() => setPrintCopies(1)}>Single copy</button>
-              <button className="subtab" style={printCopies === 2
-                ? { background: "var(--primary)", color: "#fff", borderColor: "var(--primary)" }
-                : { borderColor: "var(--line)" }} onClick={() => setPrintCopies(2)}>2-up copies</button>
-              <button className="btn btn-ghost btn-sm" aria-label="Close print view" onClick={() => setModal(null)}><X size={16} /></button>
-            </div>
-            <p className="no-print mb-3 text-sm text-[var(--muted)]">
-              Use your browser&apos;s print command to print or save this voucher; app chrome is hidden automatically.
-            </p>
             <div className="space-y-4">
-              {printCopy(v, "Office Copy")}
-              {printCopies === 2 && printCopy(v, "Recipient Copy")}
+              {printCopy(v, "Copy 1 of 2")}
+              {printCopies === 2 && printCopy(v, "Copy 2 of 2")}
             </div>
           </div>
         </div>
