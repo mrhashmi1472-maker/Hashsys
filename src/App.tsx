@@ -20,8 +20,8 @@ interface Audit { id: string; at: string; user: string; action: string; voucherN
 const BRANCHES = ["Head Office", "Kasur Branch", "Lahore Branch"];
 const CASH = "50101-0001";
 const ABL = "50102-0001";
-interface Account { code: string; name: string; type: string; isBank?: boolean; isCash?: boolean }
-const ACCOUNTS: Account[] = [
+interface Account { code: string; name: string; type: string; isBank?: boolean; isCash?: boolean; parent?: string; isHead?: boolean; active?: boolean }
+const SEED_ACCOUNTS: Account[] = [
   { code: CASH, name: "Cash in Hand", type: "Asset", isCash: true },
   { code: ABL, name: "ABL (0011680777810013)", type: "Asset", isBank: true },
   { code: "50102-0002", name: "Meezan Bank (0102345678901)", type: "Asset", isBank: true },
@@ -40,6 +40,7 @@ const ACCOUNTS: Account[] = [
   { code: "70427-0017", name: "Generator Maintenance Exp", type: "Expense" },
   { code: "70501-0001", name: "Transport / Freight Exp", type: "Expense" },
 ];
+let ACCOUNTS: Account[] = [...SEED_ACCOUNTS];
 const acct = (code: string) => ACCOUNTS.find((a) => a.code === code);
 const acctLabel = (code: string) => { const a = acct(code); return a ? `${a.name} (${a.code})` : code; };
 const TYPE_LABEL: Record<VType, string> = {
@@ -109,9 +110,13 @@ const blankForm = (): FormState => ({
 
 export default function App() {
   const [module, setModule] = useState<"Dashboard" | "Accounting" | "Security">("Dashboard");
-  const [acctTab, setAcctTab] = useState<"Dashboard" | "Accounts Ledger" | "Vouchers" | "Financial Reports">("Vouchers");
+  const [acctTab, setAcctTab] = useState<"Dashboard" | "Accounts Ledger" | "Vouchers" | "Financial Reports" | "Chart of Accounts">("Vouchers");
   const [vType, setVType] = useState<VType>("CPV");
   const [vouchers, setVouchers] = useState<Voucher[]>([]);
+  const [accounts, setAccountsState] = useState<Account[]>(SEED_ACCOUNTS);
+  const setAccounts = (list: Account[]) => { ACCOUNTS = list; setAccountsState(list); };
+  const [acctForm, setAcctForm] = useState<null | { original?: string; code: string; name: string; type: string; parent: string; isHead: boolean; isBank: boolean }>(null);
+  const [coaSearch, setCoaSearch] = useState("");
   const [users, setUsers] = useState<AppUser[]>(MASTER_USERS);
   const [audits, setAudits] = useState<Audit[]>([]);
   const [offline, setOffline] = useState(false);
@@ -145,16 +150,18 @@ export default function App() {
   const [newUser, setNewUser] = useState({ name: "", username: "", password: "", role: "Accountant", branch: "Head Office" });
 
   const voucherRecIds = useRef<Record<string, string>>({});
+  const accountRecIds = useRef<Record<string, string>>({});
   const userRecIds = useRef<Record<string, string>>({});
 
   const showToast = (m: string) => { setToast(m); window.setTimeout(() => setToast(""), 4200); };
 
   async function loadData() {
     try {
-      const [v, u, a] = await Promise.all([
+      const [v, u, a, ac] = await Promise.all([
         api("records.list", { collection: "vouchers", limit: 100 }),
         api("records.list", { collection: "users", limit: 100 }),
         api("records.list", { collection: "audit", limit: 100 }),
+        api("records.list", { collection: "accounts", limit: 100 }),
       ]);
       const vRecs = (v.records || []) as { id: string; value: Voucher }[];
       vRecs.forEach((r) => { voucherRecIds.current[r.value.key] = r.id; });
@@ -164,6 +171,17 @@ export default function App() {
         if (i >= 0) merged[i] = r.value; else merged.push(r.value);
       });
       setVouchers(merged);
+      const acRecs = (ac.records || []) as { id: string; value: Account }[];
+      if (acRecs.length) {
+        const byCode = new Map<string, Account>();
+        acRecs.forEach((r) => { accountRecIds.current[r.value.code] = r.id; byCode.set(r.value.code, r.value); });
+        setAccounts([...byCode.values()].sort((x, y) => x.code.localeCompare(y.code)));
+      } else {
+        for (const seed of SEED_ACCOUNTS) {
+          try { const rec = await api("records.create", { collection: "accounts", value: seed, idempotency_key: `hb-acct-${seed.code}` }); accountRecIds.current[seed.code] = rec.id; } catch {}
+        }
+        setAccounts([...SEED_ACCOUNTS]);
+      }
       const uRecs = (u.records || []) as { id: string; value: AppUser }[];
       uRecs.forEach((r) => { userRecIds.current[r.value.key] = r.id; });
       const mergedU = [...MASTER_USERS];
@@ -373,6 +391,53 @@ export default function App() {
   }
 
 
+  async function persistAccount(a: Account): Promise<boolean> {
+    try {
+      const existing = accountRecIds.current[a.code];
+      if (existing) await api("records.replace", { collection: "accounts", id: existing, value: a });
+      else { const rec = await api("records.create", { collection: "accounts", value: a, idempotency_key: `hb-acct-${a.code}-${Date.now()}` }); accountRecIds.current[a.code] = rec.id; }
+      return true;
+    } catch { setOffline(true); return false; }
+  }
+  async function saveAccount() {
+    if (!acctForm) return;
+    const code = acctForm.code.trim(), name = acctForm.name.trim();
+    if (!code || !name) { showToast("Account code and name are required."); return; }
+    const dup = accounts.find((a) => a.code === code && a.code !== acctForm.original);
+    if (dup) { showToast(`Code ${code} already exists (${dup.name}).`); return; }
+    if (acctForm.parent === code) { showToast("Account cannot be under itself."); return; }
+    const used = acctForm.original ? vouchers.some((v) => v.lines.some((l) => l.account === acctForm.original)) : false;
+    if (acctForm.original && code !== acctForm.original && used) { showToast("Code cannot change: vouchers already posted on this account. Rename/move is allowed."); return; }
+    const parentAcct = acctForm.parent ? acct(acctForm.parent) : undefined;
+    const prev = acctForm.original ? acct(acctForm.original) : undefined;
+    const updated: Account = { ...prev, code, name, type: parentAcct ? parentAcct.type : acctForm.type, parent: acctForm.parent || undefined, isHead: acctForm.isHead || undefined, isBank: acctForm.isBank || undefined, active: prev?.active };
+    if (prev?.isCash) updated.isCash = true;
+    if (code === CASH || code === ABL) { updated.isHead = undefined; }
+    const ok = await persistAccount(updated);
+    let list = acctForm.original ? accounts.map((a) => a.code === acctForm.original ? updated : (a.parent === acctForm.original && code !== acctForm.original ? { ...a, parent: code } : a)) : [...accounts, updated];
+    if (acctForm.original && code !== acctForm.original) {
+      for (const child of list.filter((a) => a.parent === code)) await persistAccount(child);
+      const old = { ...prev!, active: false }; await persistAccount(old);
+    }
+    list = [...list].sort((x, y) => x.code.localeCompare(y.code));
+    setAccounts(list); setAcctForm(null);
+    await addAudit("ACCOUNT", code, `${acctForm.original ? "Edited" : "Created"} account ${code} ${name}${parentAcct ? ` under ${parentAcct.name}` : ""}`);
+    savedMsg(ok, `Account ${code} saved.`);
+  }
+  async function deleteAccount(a: Account) {
+    if (a.code === CASH || a.code === ABL) { showToast("Cash/Bank locked accounts cannot be deleted."); return; }
+    if (accounts.some((x) => x.parent === a.code && x.active !== false)) { showToast("Move/delete its sub-accounts first."); return; }
+    const used = vouchers.some((v) => v.lines.some((l) => l.account === a.code));
+    const updated = { ...a, active: false };
+    const ok = await persistAccount(updated);
+    setAccounts(accounts.map((x) => x.code === a.code ? updated : x));
+    await addAudit("ACCOUNT", a.code, `Deleted (deactivated) account ${a.code} ${a.name}${used ? " — history kept" : ""}`);
+    savedMsg(ok, used ? "Account deactivated. Old vouchers/ledger history kept." : "Account deleted.");
+  }
+  async function reactivateAccount(a: Account) {
+    const updated = { ...a, active: true }; await persistAccount(updated);
+    setAccounts(accounts.map((x) => x.code === a.code ? updated : x)); showToast(`Account ${a.code} reactivated.`);
+  }
   async function persistUser(u: AppUser): Promise<boolean> {
     try {
       const existing = userRecIds.current[u.key];
@@ -680,7 +745,7 @@ export default function App() {
           <div className="min-w-[240px] flex-1">
             <label className="lbl" htmlFor="ledger-account">Account</label>
             <select id="ledger-account" className="inp" value={ledgerAccount} onChange={(e) => setLedgerAccount(e.target.value)}>
-              {ACCOUNTS.map((a) => <option key={a.code} value={a.code}>{a.code} — {a.name} ({a.type})</option>)}
+              {accounts.filter((a) => !a.isHead && a.active !== false).map((a) => <option key={a.code} value={a.code}>{a.code} — {a.name} ({a.type})</option>)}
             </select>
           </div>
           <div><label className="lbl" htmlFor="ledger-from">From</label>
@@ -720,6 +785,48 @@ export default function App() {
           </table>
         </section>
       </div>
+    );
+  }
+
+  function renderChartOfAccounts() {
+    const isAdmin = currentUser?.role === "Admin";
+    const q = coaSearch.trim().toLowerCase();
+    const depth = (a: Account): number => { let d = 0, cur = a; const seen = new Set<string>(); while (cur.parent && !seen.has(cur.parent)) { seen.add(cur.parent); const par = acct(cur.parent); if (!par) break; d++; cur = par; } return d; };
+    const ordered: Account[] = [];
+    const walk = (parent?: string) => { accounts.filter((a) => (a.parent || undefined) === parent).sort((x, y) => x.code.localeCompare(y.code)).forEach((a) => { ordered.push(a); walk(a.code); }); };
+    walk(undefined);
+    accounts.forEach((a) => { if (!ordered.includes(a)) ordered.push(a); });
+    const shown = ordered.filter((a) => !q || `${a.code} ${a.name} ${a.type}`.toLowerCase().includes(q));
+    return (
+      <section className="card p-5">
+        <div className="mb-4 flex flex-wrap items-center gap-3">
+          <div><h2 className="text-[26px] font-bold text-gray-900">Chart of Accounts</h2>
+          <p className="text-sm text-gray-500">{isAdmin ? "Admin can add heads/sub-accounts, edit, rename, change code (if unused), move under another head, delete." : "View only. Only Admin can change accounts."}</p></div>
+          {isAdmin && <button className="btn ml-auto text-white" style={{ background: "linear-gradient(135deg,#34d399,#059669 60%,#0d9488)" }}
+            onClick={() => setAcctForm({ code: "", name: "", type: "Expense", parent: "", isHead: false, isBank: false })}>+ New Account</button>}
+        </div>
+        <input className="inp mb-4" placeholder="Search code, account name, type..." value={coaSearch} onChange={(e) => setCoaSearch(e.target.value)} />
+        <div className="overflow-x-auto"><table className="w-full min-w-[820px]">
+          <thead><tr><th className="th">Code</th><th className="th">Account Name</th><th className="th">Type</th><th className="th">Under Head / Sub-Head</th><th className="th num">Balance</th><th className="th">Status</th>{isAdmin && <th className="th">Actions</th>}</tr></thead>
+          <tbody>{shown.map((a) => (
+            <tr key={a.code} className="rowline" style={a.active === false ? { opacity: 0.45 } : undefined}>
+              <td className="td mono whitespace-nowrap">{a.code}</td>
+              <td className="td" style={{ paddingLeft: 12 + depth(a) * 26 }}><span className={a.isHead ? "font-extrabold" : "font-medium"}>{depth(a) > 0 ? "↳ " : ""}{a.name}</span>{a.isHead && <span className="ml-2 rounded bg-indigo-100 px-1.5 py-0.5 text-[11px] font-bold text-indigo-700">HEAD</span>}{a.isBank && <span className="ml-2 rounded bg-sky-100 px-1.5 py-0.5 text-[11px] font-bold text-sky-700">BANK</span>}{a.isCash && <span className="ml-2 rounded bg-emerald-100 px-1.5 py-0.5 text-[11px] font-bold text-emerald-700">CASH</span>}</td>
+              <td className="td">{a.type}</td>
+              <td className="td">{a.parent ? acctLabel(a.parent) : "—"}</td>
+              <td className="td mono num">{a.isHead ? "—" : fmt(balanceOf(a.code))}</td>
+              <td className="td">{a.active === false ? "Deleted" : "Active"}</td>
+              {isAdmin && <td className="td"><div className="flex flex-wrap gap-1">
+                <button className="btn btn-ghost btn-sm" onClick={() => setAcctForm({ original: a.code, code: a.code, name: a.name, type: a.type, parent: a.parent || "", isHead: !!a.isHead, isBank: !!a.isBank })}>Edit</button>
+                <button className="btn btn-ghost btn-sm" onClick={() => setAcctForm({ code: "", name: "", type: a.type, parent: a.code, isHead: false, isBank: false })}>+ Sub</button>
+                {a.active === false
+                  ? <button className="btn btn-ghost btn-sm" onClick={() => reactivateAccount(a)}>Reactivate</button>
+                  : <button className="btn btn-ghost btn-sm" style={{ color: "#dc2626" }} onClick={() => deleteAccount(a)}>Delete</button>}
+              </div></td>}
+            </tr>))}
+            {shown.length === 0 && <tr className="rowline"><td className="td py-8 text-center text-[var(--muted)]" colSpan={7}>No accounts match search.</td></tr>}
+          </tbody></table></div>
+      </section>
     );
   }
 
@@ -949,7 +1056,7 @@ export default function App() {
     const type = modal.type;
     const isReceipt = type === "CRV" || type === "BRV";
     const entrySide = isReceipt ? "Credit" : "Debit";
-    const entryAccounts = ACCOUNTS.filter((a) => a.code !== lockedAccount(type));
+    const entryAccounts = accounts.filter((a) => !a.isHead && a.active !== false && a.code !== lockedAccount(type));
     const setEntry = (i: number, patch: Partial<Entry>) =>
       setForm((f) => ({ ...f, entries: f.entries.map((e, j) => (j === i ? { ...e, ...patch } : e)) }));
     const setJv = (i: number, patch: Partial<JvLine>) =>
@@ -1054,7 +1161,7 @@ export default function App() {
                     <div key={i} className="grid grid-cols-2 gap-2 sm:grid-cols-[1.4fr_1fr_120px_120px_auto]">
                       <select aria-label={`Account ${i + 1}`} className="inp col-span-2 sm:col-span-1" value={l.account}
                         onChange={(ev) => setJv(i, { account: ev.target.value })}>
-                        {ACCOUNTS.map((a) => <option key={a.code} value={a.code}>{a.code} — {a.name}</option>)}
+                        {accounts.filter((a) => !a.isHead && a.active !== false).map((a) => <option key={a.code} value={a.code}>{a.code} — {a.name}</option>)}
                       </select>
                       <input aria-label="Line description" className="inp col-span-2 sm:col-span-1" placeholder="Description"
                         value={l.narration} onChange={(ev) => setJv(i, { narration: ev.target.value })} />
@@ -1353,8 +1460,8 @@ export default function App() {
             </div>
 
             {module === "Accounting" && (
-              <div className="pillbar mb-6 grid grid-cols-2 lg:grid-cols-4" role="tablist" aria-label="Accounting sections">
-                {(["Dashboard", "Accounts Ledger", "Vouchers", "Financial Reports"] as const).map((t) => (
+              <div className="pillbar mb-6 grid grid-cols-2 lg:grid-cols-5" role="tablist" aria-label="Accounting sections">
+                {(["Dashboard", "Accounts Ledger", "Vouchers", "Financial Reports", "Chart of Accounts"] as const).map((t) => (
                   <button key={t} role="tab" aria-selected={acctTab === t}
                     className={acctTab === t ? "pilltab pilltab-active" : t === "Accounts Ledger" ? "pilltab pilltab-green" : t === "Financial Reports" ? "pilltab pilltab-amber" : "pilltab pilltab-blue"}
                     onClick={() => setAcctTab(t)}>
@@ -1370,6 +1477,7 @@ export default function App() {
             {module === "Accounting" && acctTab === "Vouchers" && renderVouchers()}
             {module === "Accounting" && acctTab === "Accounts Ledger" && renderLedger()}
             {module === "Accounting" && acctTab === "Financial Reports" && renderReports()}
+            {module === "Accounting" && acctTab === "Chart of Accounts" && renderChartOfAccounts()}
           </>
         )}
       </main>
@@ -1379,6 +1487,31 @@ export default function App() {
           style={{ background: "var(--ink)" }} role="status">{toast}</div>
       )}
 
+      {acctForm && (
+        <div className={overlayCls} role="dialog" aria-modal="true"><div className="flex min-h-full items-center justify-center">
+          <div className="card w-full max-w-md p-5">
+            <h2 className="text-lg font-bold">{acctForm.original ? "Edit Account" : "New Account"}</h2>
+            <div className="mt-4 space-y-3">
+              <div><label className="lbl">Account Code</label><input className="inp mono" autoFocus placeholder="e.g. 70428-0001" value={acctForm.code} onChange={(e) => setAcctForm({ ...acctForm, code: e.target.value })} /></div>
+              <div><label className="lbl">Account Name</label><input className="inp" placeholder="e.g. Diesel Expense" value={acctForm.name} onChange={(e) => setAcctForm({ ...acctForm, name: e.target.value })} /></div>
+              <div><label className="lbl">Under Head / Sub-Head (move)</label>
+                <select className="inp" value={acctForm.parent} onChange={(e) => setAcctForm({ ...acctForm, parent: e.target.value })}>
+                  <option value="">— Top level (no head) —</option>
+                  {accounts.filter((a) => a.active !== false && a.code !== acctForm.original).map((a) => <option key={a.code} value={a.code}>{a.code} — {a.name} ({a.type})</option>)}
+                </select></div>
+              {!acctForm.parent && <div><label className="lbl">Type</label>
+                <select className="inp" value={acctForm.type} onChange={(e) => setAcctForm({ ...acctForm, type: e.target.value })}>
+                  {["Asset", "Liability", "Equity", "Income", "Expense"].map((t) => <option key={t}>{t}</option>)}
+                </select></div>}
+              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={acctForm.isHead} onChange={(e) => setAcctForm({ ...acctForm, isHead: e.target.checked })} /> Head / Sub-Head only (no direct posting in vouchers)</label>
+              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={acctForm.isBank} onChange={(e) => setAcctForm({ ...acctForm, isBank: e.target.checked })} /> Bank account</label>
+            </div>
+            <div className="mt-5 flex justify-end gap-2">
+              <button className="btn btn-ghost" onClick={() => setAcctForm(null)}>Cancel</button>
+              <button className="btn btn-primary" onClick={saveAccount}>Save Account</button>
+            </div>
+          </div></div></div>
+      )}
       {resetUser && (
         <div className={overlayCls} role="dialog" aria-modal="true">
           <div className="flex min-h-full items-center justify-center">
