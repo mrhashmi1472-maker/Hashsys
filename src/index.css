@@ -85,7 +85,19 @@ tfoot tr{background:var(--surface2) !important;}
   .print-overlay{position:static !important;overflow:visible !important;background:#fff !important;padding:0 !important;}
   .print-overlay .no-print{display:none !important;}
   .print-sheet{box-shadow:none !important;border:none !important;max-width:none !important;}
-  .print-copy{page-break-inside:avoid;padding:14px 18px !important;} .print-sheet .space-y-4>*+*{margin-top:10px !important;} @page{size:A4;margin:8mm;}
+  @page{size:A4;margin:6mm;}
+  .print-sheet{padding:0 !important;}
+  .print-sheet .space-y-4>*+*{margin-top:4mm !important;border-top:1px dashed #999;}
+  .print-copy{page-break-inside:avoid;height:138mm;overflow:hidden;padding:8px 14px !important;font-size:11px;line-height:1.35;}
+  .print-copy .text-xl{font-size:16px !important;}
+  .print-copy .text-base{font-size:13px !important;}
+  .print-copy .text-sm{font-size:11px !important;}
+  .print-copy .th,.print-copy .td{padding:3px 6px !important;font-size:11px !important;}
+  .print-copy .mt-8{margin-top:16px !important;}
+  .print-copy .mt-5{margin-top:8px !important;}
+  .print-copy .mt-3{margin-top:6px !important;}
+  .print-copy .py-2{padding-top:4px !important;padding-bottom:4px !important;}
+  .print-copy .pb-2{padding-bottom:4px !important;}
   .print-copy,.print-copy *{color:#000 !important;background:#fff !important;box-shadow:none !important;}
   .print-copy .th{border-bottom:2px solid #000;}
   .print-copy tbody tr.rowline{background:#fff !important;}
