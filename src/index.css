@@ -85,7 +85,7 @@ tfoot tr{background:var(--surface2) !important;}
   .print-overlay{position:static !important;overflow:visible !important;background:#fff !important;padding:0 !important;}
   .print-overlay .no-print{display:none !important;}
   .print-sheet{box-shadow:none !important;border:none !important;max-width:none !important;}
-  .print-copy{page-break-inside:avoid;}
+  .print-copy{page-break-inside:avoid;padding:14px 18px !important;} .print-sheet .space-y-4>*+*{margin-top:10px !important;} @page{size:A4;margin:8mm;}
   .print-copy,.print-copy *{color:#000 !important;background:#fff !important;box-shadow:none !important;}
   .print-copy .th{border-bottom:2px solid #000;}
   .print-copy tbody tr.rowline{background:#fff !important;}
