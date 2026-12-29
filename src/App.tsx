@@ -567,7 +567,7 @@ export default function App() {
                 </button>
               )}
               <button className="btn btn-ghost" onClick={exportCsv}><Download size={16} /> Export CSV</button>
-              <button className="btn text-white" style={{ background: "linear-gradient(90deg,#22c55e,#16a34a)" }} onClick={openCreate}><Plus size={16} /> New Entry</button>
+              <button className="btn text-white" style={{ background: "linear-gradient(135deg,#34d399,#059669 60%,#0d9488)", boxShadow: "0 12px 26px -10px rgba(5,150,105,.85)" }} onClick={openCreate}><Plus size={16} /> New Entry</button>
             </div>
           </div>
           <div className="relative mb-4">
@@ -1249,7 +1249,7 @@ export default function App() {
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-gray-900">
           <div className="flex items-center gap-2">
             <BookOpen size={28} />
-            <span className="text-2xl font-extrabold tracking-tight">HashBooks <span style={{ color: "#2563eb" }}>ERP Sys</span></span>
+            <span className="text-2xl font-extrabold tracking-tight">HashBooks <span style={{ background: "linear-gradient(90deg,#4f46e5,#9333ea,#0891b2)", WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent" }}>ERP Sys</span></span>
           </div>
           {currentUser && !currentUser.mustChangePassword && (
           <div className="flex flex-wrap items-center gap-2 text-sm">
