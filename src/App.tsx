@@ -122,6 +122,8 @@ export default function App() {
   const [loginForm, setLoginForm] = useState({ username: "", password: "" });
   const [loginError, setLoginError] = useState("");
   const [pwForm, setPwForm] = useState({ current: "", next: "", confirm: "" });
+  const [resetUser, setResetUser] = useState<AppUser | null>(null);
+  const [resetPw, setResetPw] = useState({ next: "", confirm: "" });
   const [gFrom] = useState(`${new Date().getFullYear()}-01-01`);
   const [gTo] = useState(`${new Date().getFullYear()}-12-31`);
 
@@ -413,15 +415,18 @@ export default function App() {
       showToast("Password changed successfully.");
     } catch (err: any) { showToast(err?.message || "Could not change password."); }
   }
-  async function adminResetPassword(u: AppUser) {
-    const np = window.prompt(`Set temporary password for ${u.name} (${u.username}). User must change it on next login:`);
-    if (!np) return;
+  function adminResetPassword(u: AppUser) { setResetUser(u); setResetPw({ next: "", confirm: "" }); }
+  async function submitAdminResetPassword() {
+    if (!resetUser) return;
+    const u = resetUser; const np = resetPw.next;
     if (np.length < 6) { showToast("Password must be at least 6 characters."); return; }
+    if (np !== resetPw.confirm) { showToast("New password and confirm password do not match."); return; }
     const updated = { ...u, password: np, mustChangePassword: true };
     await persistUser(updated);
     setUsers((prev) => prev.map((x) => x.key === u.key ? { ...updated, password: "" } : x));
     if (currentUser?.key === u.key) setCurrentUser({ ...updated, password: "" });
     await addAudit("USER", "—", `Password reset for ${u.name} by ${currentUser?.name || "Admin"}`);
+    setResetUser(null); setResetPw({ next: "", confirm: "" });
     showToast(`Temporary password set for ${u.name}. They must change it on next login.`);
   }
   async function toggleUserStatus(u: AppUser) {
@@ -1374,6 +1379,26 @@ export default function App() {
           style={{ background: "var(--ink)" }} role="status">{toast}</div>
       )}
 
+      {resetUser && (
+        <div className={overlayCls} role="dialog" aria-modal="true">
+          <div className="flex min-h-full items-center justify-center">
+            <div className="card w-full max-w-md p-5">
+              <h2 className="text-lg font-bold">Change Password</h2>
+              <p className="mt-1 text-sm text-[var(--muted)]">Set temporary password for {resetUser.name} ({resetUser.username}). User must change it on next login.</p>
+              <div className="mt-4 space-y-3">
+                <div><label className="lbl" htmlFor="reset-pw">Temporary Password</label>
+                  <input id="reset-pw" type="password" className="inp" autoFocus placeholder="Min 6 characters" value={resetPw.next} onChange={(e) => setResetPw({ ...resetPw, next: e.target.value })} /></div>
+                <div><label className="lbl" htmlFor="reset-pw2">Confirm Password</label>
+                  <input id="reset-pw2" type="password" className="inp" placeholder="Repeat password" value={resetPw.confirm} onChange={(e) => setResetPw({ ...resetPw, confirm: e.target.value })} onKeyDown={(e) => { if (e.key === "Enter") submitAdminResetPassword(); }} /></div>
+              </div>
+              <div className="mt-5 flex justify-end gap-2">
+                <button className="btn btn-ghost" onClick={() => setResetUser(null)}>Cancel</button>
+                <button className="btn btn-primary" onClick={submitAdminResetPassword}>Set Password</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
       {confirm && (
         <div className={overlayCls} role="dialog" aria-modal="true">
           <div className="flex min-h-full items-center justify-center">
