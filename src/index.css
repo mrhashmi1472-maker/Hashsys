@@ -157,3 +157,35 @@ header[data-safe-area-sticky-top]{
 .kpi-grid > .kpi:nth-child(3)::before{background:#9333ea;}
 .kpi-grid > .kpi:nth-child(4)::before{background:#dc2626;}
 .kpi-grid > .kpi:nth-child(5)::before{background:#4f46e5;}
+
+
+/* ===== Sample screenshot layout: white pill bars ===== */
+header[data-safe-area-sticky-top]{
+  background:rgba(255,255,255,.88) !important;
+  backdrop-filter:blur(12px);
+  border-bottom:1px solid rgba(229,231,235,.8) !important;
+  box-shadow:0 10px 30px -18px rgba(15,23,42,.35);
+}
+header[data-safe-area-sticky-top] .btn{background:#eff6ff;color:#1d4ed8;}
+header[data-safe-area-sticky-top] .btn:hover{background:#dbeafe;color:#1e40af;}
+.pillbar{
+  gap:.5rem;padding:.375rem;border-radius:.75rem;
+  background:linear-gradient(90deg,#f9fafb,#ffffff);
+  border:1px solid rgba(229,231,235,.6);
+  box-shadow:0 20px 25px -12px rgba(15,23,42,.22),0 8px 10px -8px rgba(15,23,42,.15);
+  backdrop-filter:blur(8px);
+}
+.pilltab{
+  display:inline-flex;align-items:center;justify-content:center;gap:.5rem;
+  padding:.625rem 1rem;border-radius:.5rem;white-space:nowrap;
+  font-size:14px;font-weight:600;color:#374151;background:transparent;border:none;cursor:pointer;
+  transition:all .3s ease-in-out;
+}
+.pilltab:hover{transform:scale(1.03);box-shadow:0 10px 20px -12px rgba(15,23,42,.4);}
+.pilltab:active{transform:scale(.97);}
+.pilltab-blue{background:#eff6ff;color:#1d4ed8;}
+.pilltab-green{background:#f0fdf4;color:#15803d;}
+.pilltab-amber{background:#fffbeb;color:#b45309;}
+.pilltab-active{background:#2563eb;color:#fff;box-shadow:0 10px 20px -10px rgba(37,99,235,.8);}
+.pilltab-cyan{background:linear-gradient(90deg,#06b6d4,#0891b2);color:#fff;box-shadow:0 10px 20px -10px rgba(8,145,178,.8);}
+.th{background:#ffffff;color:#6b7280;border-bottom:1px solid #e5e7eb;text-transform:none;letter-spacing:0;font-size:13px;font-weight:600;}
