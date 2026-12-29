@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   RefreshCw, LogOut, Plus, Search, Eye, Pencil, Printer, Check, Undo2, X,
-  Trash2, Download, Wallet, Landmark, FileText, ShieldCheck, BookOpen,
+  Trash2, Download, Wallet, Landmark, FileText, ShieldCheck, BookOpen, LayoutDashboard, DollarSign, TrendingUp, CreditCard,
 } from "lucide-react";
 
 /* ---------------- types & master data ---------------- */
@@ -457,8 +457,7 @@ export default function App() {
   const heading = !currentUser ? "Login"
     : module === "Dashboard" ? "Dashboard"
     : module === "Security" ? "Security"
-    : acctTab === "Vouchers" ? `Vouchers — ${TYPE_LABEL[vType]} (${vType})`
-    : acctTab;
+    : "Accounting & Finance";
 
   function renderDashboard() {
     const recent = [...vouchers].sort((a, b) => b.date.localeCompare(a.date) || b.no.localeCompare(a.no)).slice(0, 6);
@@ -542,35 +541,41 @@ export default function App() {
     const allChecked = filtered.length > 0 && filtered.every((v) => selected.includes(v.key));
     return (
       <div className="space-y-4">
-        <div className="flex flex-wrap gap-2" role="tablist" aria-label="Voucher types">
-          {VTYPES.map((t) => (
-            <button key={t} role="tab" aria-selected={vType === t}
-              className="subtab"
-              style={vType === t
-                ? { background: "var(--primary)", color: "#fff", borderColor: "var(--primary)" }
-                : { background: "var(--surface)", borderColor: "var(--line)" }}
-              onClick={() => { setVType(t); setSelected([]); }}>
-              {TYPE_LABEL[t]} ({t})
-            </button>
-          ))}
+        <div>
+          <p className="mb-2 text-[15px] text-gray-600">Manage your vouchers, branches and accounts</p>
+          <div className="pillbar grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5" role="tablist" aria-label="Voucher types">
+            {VTYPES.map((t) => (
+              <button key={t} role="tab" aria-selected={vType === t}
+                className={vType === t ? "pilltab pilltab-active" : "pilltab pilltab-blue"}
+                onClick={() => { setVType(t); setSelected([]); }}>
+                <CreditCard size={16} /> {TYPE_LABEL[t]}
+              </button>
+            ))}
+          </div>
         </div>
 
-        <section className="card p-4">
-          <div className="flex flex-wrap items-end gap-3">
-            <div>
-              <label className="lbl" htmlFor="status-filter">Status</label>
-              <select id="status-filter" className="inp" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+        <section className="card p-5">
+          <div className="mb-4 flex flex-wrap items-center gap-3">
+            <h2 className="text-[26px] font-bold text-gray-900">{TYPE_LABEL[vType]} Vouchers</h2>
+            <div className="ml-auto flex flex-wrap items-center gap-2">
+              <select id="status-filter" aria-label="Status" className="inp w-44" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
                 <option>All Status</option><option>CREATED</option><option>APPROVED</option>
               </select>
+              {selected.length > 0 && (
+                <button className="btn btn-ghost" disabled={busy} onClick={bulkApprove}>
+                  <Check size={16} /> Approve selected ({selected.length})
+                </button>
+              )}
+              <button className="btn btn-ghost" onClick={exportCsv}><Download size={16} /> Export CSV</button>
+              <button className="btn text-white" style={{ background: "linear-gradient(90deg,#22c55e,#16a34a)" }} onClick={openCreate}><Plus size={16} /> New Entry</button>
             </div>
-            <div className="min-w-[180px] flex-1">
-              <label className="lbl" htmlFor="voucher-search">Search</label>
-              <div className="relative">
-                <Search size={16} className="absolute left-2.5 top-2.5 text-[var(--muted)]" />
-                <input id="voucher-search" className="inp pl-8" placeholder="Voucher no, branch, account, description…"
-                  value={search} onChange={(e) => setSearch(e.target.value)} />
-              </div>
-            </div>
+          </div>
+          <div className="relative mb-4">
+            <Search size={16} className="absolute left-3 top-3 text-gray-400" />
+            <input id="voucher-search" className="inp pl-9" placeholder={`Search ${TYPE_LABEL[vType]} Vouchers...`}
+              value={search} onChange={(e) => setSearch(e.target.value)} />
+          </div>
+          <div className="flex flex-wrap items-end gap-3">
             <div>
               <label className="lbl" htmlFor="f-from">From *</label>
               <input id="f-from" type="date" className="inp" value={fFrom} onChange={(e) => setFFrom(e.target.value)} />
@@ -579,17 +584,8 @@ export default function App() {
               <label className="lbl" htmlFor="f-to">To *</label>
               <input id="f-to" type="date" className="inp" value={fTo} onChange={(e) => setFTo(e.target.value)} />
             </div>
-            <button className="btn btn-ghost" onClick={() => { setAFrom(fFrom); setATo(fTo); showToast("Date filter applied."); }}>Apply Filter</button>
+            <button className="btn btn-primary" onClick={() => { setAFrom(fFrom); setATo(fTo); showToast("Date filter applied."); }}>Apply Filter</button>
             <button className="btn btn-ghost" onClick={() => { setFFrom(""); setFTo(""); setAFrom(""); setATo(""); showToast("Dates cleared."); }}>Clear Dates</button>
-            <div className="ml-auto flex flex-wrap gap-2">
-              {selected.length > 0 && (
-                <button className="btn btn-ghost" disabled={busy} onClick={bulkApprove}>
-                  <Check size={16} /> Approve selected ({selected.length})
-                </button>
-              )}
-              <button className="btn btn-ghost" onClick={exportCsv}><Download size={16} /> Export CSV</button>
-              <button className="btn text-white" style={{ background: "#16a34a" }} onClick={openCreate}><Plus size={16} /> New Entry</button>
-            </div>
           </div>
         </section>
 
@@ -1250,10 +1246,10 @@ export default function App() {
       style={{ boxSizing: "border-box", paddingTop: "var(--safe-area-inset-top)", background: "var(--bg)" }}>
       <header data-safe-area-sticky-top className="sticky z-30 border-b"
         style={{ top: "var(--safe-area-inset-top)", background: "var(--primary-dark)", borderColor: "var(--primary-dark)" }}>
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-white">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-gray-900">
           <div className="flex items-center gap-2">
             <BookOpen size={28} />
-            <span className="text-2xl font-extrabold tracking-tight">HashBooks <span style={{ color: "#93c5fd" }}>ERP Sys</span></span>
+            <span className="text-2xl font-extrabold tracking-tight">HashBooks <span style={{ color: "#2563eb" }}>ERP Sys</span></span>
           </div>
           {currentUser && !currentUser.mustChangePassword && (
           <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -1268,7 +1264,7 @@ export default function App() {
             <span className="flex items-center gap-2 text-sm font-semibold">
               <span className="flex h-8 w-8 items-center justify-center rounded-full font-bold"
                 style={{ background: "#93c5fd", color: "#04211d" }}>{(currentUser?.name || "U").charAt(0).toUpperCase()}</span>
-              {currentUser?.name} <span className="hidden font-normal text-white/70 sm:inline">({currentUser?.role})</span>
+              {currentUser?.name} <span className="hidden font-normal text-gray-500 sm:inline">({currentUser?.role})</span>
             </span>
             <button className="btn btn-sm bg-white/15 text-white hover:bg-white/25" onClick={doLogout}>
               <LogOut size={15} /> Logout
@@ -1277,12 +1273,16 @@ export default function App() {
           )}
         </div>
         {currentUser && !currentUser.mustChangePassword && (
-        <nav className="mx-auto flex max-w-7xl gap-1 overflow-x-auto px-4" aria-label="Modules">
-          {(["Dashboard", "Accounting", "Security"] as const).filter((m) => m !== "Security" || currentUser?.role === "Admin").map((m) => (
-            <button key={m} className="tab"
-              style={module === m ? { background: "var(--bg)", color: "var(--ink)" } : { color: "#d7e6e1" }}
-              onClick={() => setModule(m)}>{m}</button>
-          ))}
+        <nav className="mx-auto max-w-7xl px-4 pb-3" aria-label="Modules">
+          <div className="pillbar grid grid-cols-3">
+            {(["Dashboard", "Accounting", "Security"] as const).filter((m) => m !== "Security" || currentUser?.role === "Admin").map((m) => (
+              <button key={m}
+                className={module === m ? "pilltab pilltab-cyan" : m === "Dashboard" ? "pilltab pilltab-blue" : "pilltab"}
+                onClick={() => setModule(m)}>
+                {m === "Dashboard" ? <LayoutDashboard size={16} /> : m === "Accounting" ? <DollarSign size={16} /> : <ShieldCheck size={16} />} {m}
+              </button>
+            ))}
+          </div>
         </nav>
         )}
       </header>
@@ -1328,8 +1328,9 @@ export default function App() {
           </div>
         ) : (
           <>
-            <div className="mb-4 flex flex-wrap items-center gap-3">
-              <h1 className="text-[clamp(24px,4vw,36px)] font-extrabold tracking-tight">{heading}</h1>
+            <div className="mb-5">
+              <div className="flex flex-wrap items-center gap-3">
+              <h1 className="text-[clamp(26px,4vw,36px)] font-bold tracking-tight text-gray-900">{heading}</h1>
               {offline && !loading && (
                 <span className="rounded-full px-2.5 py-1 text-xs font-semibold"
                   style={{ background: "var(--amber-bg)", color: "var(--amber-ink)" }}>
@@ -1337,16 +1338,18 @@ export default function App() {
                 </span>
               )}
               {loading && <span className="text-sm text-[var(--muted)]">Loading records…</span>}
+              </div>
+              {module === "Accounting" && <p className="mt-1 text-[15px] text-gray-600">Manage your complete financial lifecycle with comprehensive accounting tools</p>}
             </div>
 
             {module === "Accounting" && (
-              <div className="mb-4 flex flex-wrap gap-2" role="tablist" aria-label="Accounting sections">
+              <div className="pillbar mb-6 grid grid-cols-2 lg:grid-cols-4" role="tablist" aria-label="Accounting sections">
                 {(["Dashboard", "Accounts Ledger", "Vouchers", "Financial Reports"] as const).map((t) => (
-                  <button key={t} role="tab" aria-selected={acctTab === t} className="subtab"
-                    style={acctTab === t
-                      ? { background: "var(--primary)", color: "#fff", borderColor: "var(--primary)" }
-                      : { background: "var(--surface)", borderColor: "var(--line)" }}
-                    onClick={() => setAcctTab(t)}>{t}</button>
+                  <button key={t} role="tab" aria-selected={acctTab === t}
+                    className={acctTab === t ? "pilltab pilltab-active" : t === "Accounts Ledger" ? "pilltab pilltab-green" : t === "Financial Reports" ? "pilltab pilltab-amber" : "pilltab pilltab-blue"}
+                    onClick={() => setAcctTab(t)}>
+                    {t === "Dashboard" ? <LayoutDashboard size={16} /> : t === "Accounts Ledger" ? <Wallet size={16} /> : t === "Vouchers" ? <CreditCard size={16} /> : <TrendingUp size={16} />} {t}
+                  </button>
                 ))}
               </div>
             )}
