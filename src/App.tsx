@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   RefreshCw, LogOut, Plus, Search, Eye, Pencil, Printer, Check, Undo2, X,
-  Trash2, Download, Wallet, Landmark, FileText, ShieldCheck, BookOpen, LayoutDashboard, DollarSign, TrendingUp, CreditCard,
+  Trash2, Wallet, Landmark, FileText, ShieldCheck, BookOpen, LayoutDashboard, DollarSign, TrendingUp, CreditCard,
 } from "lucide-react";
 
 /* ---------------- types & master data ---------------- */
@@ -49,6 +49,7 @@ const VTYPES: VType[] = ["CRV", "BRV", "BPV", "CPV", "JV"];
 const fmt = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const totalOf = (v: Voucher) => v.lines.reduce((s, l) => s + l.debit, 0);
 const today = () => new Date().toISOString().slice(0, 10);
+const fmtDate = (d: string) => { if (!d) return ""; const [y,m,dd]=d.split("-"); const mon=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][Number(m)-1]; return mon?`${dd}-${mon}-${y}`:d; };
 
 function amountInWords(n: number): string {
   const ones = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen"];
@@ -126,8 +127,8 @@ export default function App() {
 
   const [statusFilter, setStatusFilter] = useState("All Status");
   const [search, setSearch] = useState("");
-  const [fFrom, setFFrom] = useState(""); const [fTo, setFTo] = useState("");
-  const [aFrom, setAFrom] = useState(""); const [aTo, setATo] = useState("");
+  const [fFrom, setFFrom] = useState(today()); const [fTo, setFTo] = useState(today());
+  const [aFrom, setAFrom] = useState(today()); const [aTo, setATo] = useState(today());
   const [selected, setSelected] = useState<string[]>([]);
 
   const [modal, setModal] = useState<null | { mode: "create" | "edit" | "view" | "print"; type: VType; voucher?: Voucher }>(null);
@@ -229,13 +230,13 @@ export default function App() {
 
   const filtered = useMemo(() => vouchers
     .filter((v) => v.type === vType)
-    .filter((v) => statusFilter === "All Status" || v.status === statusFilter)
+    .filter((v) => statusFilter === "All Status" || v.status === statusFilter.toUpperCase())
     .filter((v) => !aFrom || v.date >= aFrom)
     .filter((v) => !aTo || v.date <= aTo)
     .filter((v) => {
       const q = search.trim().toLowerCase();
       if (!q) return true;
-      return [v.no, v.branch, v.description, ...v.lines.map((l) => acctLabel(l.account))]
+      return [v.no, v.description, ...v.lines.flatMap((l) => [acctLabel(l.account), acct(l.account)?.name || "", l.account, l.narration])]
         .join(" ").toLowerCase().includes(q);
     })
     .sort((a, b) => b.date.localeCompare(a.date) || b.no.localeCompare(a.no)),
@@ -355,16 +356,20 @@ export default function App() {
     setSelected([]); setBusy(false);
     savedMsg(allOk, `${targets.length} voucher(s) approved.`);
   }
-  function exportCsv() {
-    const rows = [["Date", "Voucher No", "Branch", "Status", "Description", "Total Amount"],
-      ...filtered.map((v) => [v.date, v.no, v.branch, v.status, v.description, totalOf(v).toFixed(2)])];
-    const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
-    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-    const a = document.createElement("a");
-    a.href = url; a.download = `${vType}-vouchers.csv`; a.click();
-    URL.revokeObjectURL(url);
-    showToast(`Exported ${filtered.length} ${vType} voucher(s) to CSV.`);
+  async function bulkUnapprove() {
+    const targets = filtered.filter((v) => selected.includes(v.key) && v.status === "APPROVED");
+    if (!targets.length) { showToast("Select at least one APPROVED voucher to unapprove."); return; }
+    setBusy(true); let allOk = true;
+    for (const v of targets) {
+      const updated: Voucher = { ...v, status: "CREATED", approvedBy: undefined };
+      if (!(await persistVoucher(updated))) allOk = false;
+      setVouchers((prev) => prev.map((x) => (x.key === v.key ? updated : x)));
+      await addAudit("UNAPPROVE", v.no, `APPROVED → CREATED (batch) · Rs. ${fmt(totalOf(v))} removed from ledger`);
+    }
+    setSelected([]); setBusy(false);
+    savedMsg(allOk, `${targets.length} voucher(s) unapproved.`);
   }
+
 
   async function persistUser(u: AppUser): Promise<boolean> {
     try {
@@ -450,7 +455,7 @@ export default function App() {
   /* ---------------- shared bits ---------------- */
   const badge = (s: Status) => (
     <span className="inline-block rounded-full px-2 py-0.5 text-[11px] font-bold"
-      style={s === "APPROVED" ? { background: "var(--green-bg)", color: "var(--green-ink)" } : { background: "var(--amber-bg)", color: "var(--amber-ink)" }}>
+      style={{ background: "#e5e7eb", color: "#374151" }}>
       {s}
     </span>
   );
@@ -536,13 +541,13 @@ export default function App() {
       const lines = vType === "JV" ? v.lines
         : (vType === "CRV" || vType === "BRV") ? v.lines.filter((l) => l.credit > 0)
         : v.lines.filter((l) => l.debit > 0);
-      return lines.map((l) => acctLabel(l.account)).join(", ");
+      return lines.map((l) => acct(l.account)?.name || l.account).join(", ");
     };
     const allChecked = filtered.length > 0 && filtered.every((v) => selected.includes(v.key));
     return (
       <div className="space-y-4">
         <div>
-          <p className="mb-2 text-[15px] text-gray-600">Manage your vouchers, branches and accounts</p>
+          <p className="mb-2 text-[15px] text-gray-600">Manage your Companies,Branches and Departments</p>
           <div className="pillbar grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5" role="tablist" aria-label="Voucher types">
             {VTYPES.map((t) => (
               <button key={t} role="tab" aria-selected={vType === t}
@@ -559,20 +564,24 @@ export default function App() {
             <h2 className="text-[26px] font-bold text-gray-900">{TYPE_LABEL[vType]} Vouchers</h2>
             <div className="ml-auto flex flex-wrap items-center gap-2">
               <select id="status-filter" aria-label="Status" className="inp w-44" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-                <option>All Status</option><option>CREATED</option><option>APPROVED</option>
+                <option>All Status</option><option>Created</option><option>Approved</option>
               </select>
-              {selected.length > 0 && (
-                <button className="btn btn-ghost" disabled={busy} onClick={bulkApprove}>
-                  <Check size={16} /> Approve selected ({selected.length})
+              {filtered.some((v) => selected.includes(v.key) && v.status === "CREATED") && (
+                <button className="btn text-white" style={{ background: "#16a34a" }} disabled={busy} onClick={bulkApprove}>
+                  Approve ({filtered.filter((v) => selected.includes(v.key) && v.status === "CREATED").length})
                 </button>
               )}
-              <button className="btn btn-ghost" onClick={exportCsv}><Download size={16} /> Export CSV</button>
+              {filtered.some((v) => selected.includes(v.key) && v.status === "APPROVED") && (
+                <button className="btn text-white" style={{ background: "#7c3aed" }} disabled={busy} onClick={bulkUnapprove}>
+                  UnApprove ({filtered.filter((v) => selected.includes(v.key) && v.status === "APPROVED").length})
+                </button>
+              )}
               <button className="btn text-white" style={{ background: "linear-gradient(135deg,#34d399,#059669 60%,#0d9488)", boxShadow: "0 12px 26px -10px rgba(5,150,105,.85)" }} onClick={openCreate}><Plus size={16} /> New Entry</button>
             </div>
           </div>
           <div className="relative mb-4">
             <Search size={16} className="absolute left-3 top-3 text-gray-400" />
-            <input id="voucher-search" className="inp pl-9" placeholder={`Search ${TYPE_LABEL[vType]} Vouchers...`}
+            <input id="voucher-search" className="inp pl-9" placeholder="Search journal entries..."
               value={search} onChange={(e) => setSearch(e.target.value)} />
           </div>
           <div className="flex flex-wrap items-end gap-3">
@@ -594,7 +603,7 @@ export default function App() {
             <thead><tr>
               <th className="th"><input type="checkbox" aria-label="Select all vouchers" checked={allChecked}
                 onChange={(e) => setSelected(e.target.checked ? filtered.map((v) => v.key) : [])} /></th>
-              <th className="th">Date</th><th className="th">Voucher No</th><th className="th">Branch Name</th>
+              <th className="th">Date</th><th className="th">Voucher No</th>
               <th className="th">Status</th><th className="th">{accountCol}</th><th className="th">Description</th>
               <th className="th num">Total Amount</th><th className="th">Actions</th>
             </tr></thead>
@@ -604,12 +613,11 @@ export default function App() {
                   <td className="td"><input type="checkbox" aria-label={`Select ${v.no}`}
                     checked={selected.includes(v.key)}
                     onChange={(e) => setSelected(e.target.checked ? [...selected, v.key] : selected.filter((k) => k !== v.key))} /></td>
-                  <td className="td mono whitespace-nowrap">{v.date}</td>
+                  <td className="td mono whitespace-nowrap">{fmtDate(v.date)}</td>
                   <td className="td mono font-semibold whitespace-nowrap">{v.no}
                     {v.reversalOf && <div className="text-[11px] font-normal text-[var(--muted)]">reverses {v.reversalOf}</div>}
                     {v.reversedBy && <div className="text-[11px] font-normal text-[var(--muted)]">reversed by {v.reversedBy}</div>}
                   </td>
-                  <td className="td whitespace-nowrap">{v.branch}</td>
                   <td className="td">{badge(v.status)}</td>
                   <td className="td [overflow-wrap:anywhere]">{accountNames(v)}</td>
                   <td className="td [overflow-wrap:anywhere]">{v.description}</td>
@@ -617,23 +625,20 @@ export default function App() {
                   <td className="td">
                     <div className="flex flex-wrap gap-1">
                       {v.status === "CREATED" && (
-                        <button className="btn btn-ghost btn-sm" onClick={() => openEdit(v)}><Pencil size={13} /> Edit</button>
+                        <button className="btn btn-ghost btn-sm" onClick={() => openEdit(v)}><Pencil size={15} /></button>
                       )}
-                      <button className="btn btn-ghost btn-sm" onClick={() => setModal({ mode: "view", type: v.type, voucher: v })}><Eye size={13} /> View</button>
-                      <button className="btn btn-ghost btn-sm" onClick={() => setModal({ mode: "print", type: v.type, voucher: v })}><Printer size={13} /> Print/Export</button>
-                      {v.status === "CREATED" && (
-                        <button className="btn btn-sm" style={{ background: "var(--green-bg)", color: "var(--green-ink)" }}
-                          onClick={() => setConfirm({ kind: "approve", voucher: v })}><Check size={13} /> Approve</button>
-                      )}
+                      <button className="btn btn-sm text-white" style={{ background: "#334155" }} title="View" onClick={() => setModal({ mode: "view", type: v.type, voucher: v })}><Eye size={15} /></button>
+                      <button className="btn btn-sm text-white" style={{ background: "#2563eb" }} title="Print" onClick={() => setModal({ mode: "print", type: v.type, voucher: v })}><Printer size={15} /></button>
+                      
                       {v.status === "APPROVED" && !v.reversedBy && !v.reversalOf && (
-                        <button className="btn btn-ghost btn-sm" onClick={() => setConfirm({ kind: "reverse", voucher: v })}><Undo2 size={13} /> Reverse</button>
+                        <button className="btn btn-ghost btn-sm" onClick={() => setConfirm({ kind: "reverse", voucher: v })}><Undo2 size={15} /></button>
                       )}
                     </div>
                   </td>
                 </tr>
               ))}
               {filtered.length === 0 && (
-                <tr className="rowline"><td className="td py-8 text-center text-[var(--muted)]" colSpan={9}>
+                <tr className="rowline"><td className="td py-8 text-center text-[var(--muted)]" colSpan={8}>
                   {vouchers.length === 0
                     ? "No vouchers yet — click + New Entry to enter your first voucher."
                     : `No ${TYPE_LABEL[vType]} vouchers match the current filters.`}
@@ -642,7 +647,7 @@ export default function App() {
             </tbody>
             {filtered.length > 0 && (
               <tfoot><tr style={{ borderTop: "2px solid var(--line)", background: "var(--surface2)" }}>
-                <td className="td font-bold" colSpan={7}>Total Amount</td>
+                <td className="td font-bold" colSpan={6}>Total Amount:</td>
                 <td className="td mono num font-bold">{fmt(filtered.reduce((s, v) => s + totalOf(v), 0))}</td>
                 <td className="td" />
               </tr></tfoot>
