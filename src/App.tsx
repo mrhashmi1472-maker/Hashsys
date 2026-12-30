@@ -589,9 +589,9 @@ export default function App() {
         </div>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
           {kpis.map((k) => (
-            <div key={k.label} className="rounded-2xl px-4 py-3 text-white shadow-lg" style={{ background: k.bg }}>
-              <div className="text-[15px] font-bold text-white">{k.label}</div>
-              <div className="mt-0.5 break-words text-[20px] font-extrabold leading-tight">{k.value}</div>
+            <div key={k.label} className="rounded-2xl px-4 py-3 text-black shadow-lg" style={{ background: k.bg }}>
+              <div className="text-[16px] font-bold text-black">{k.label}</div>
+              <div className="mt-1 break-words text-center text-[22px] font-extrabold leading-tight text-black">{k.value}</div>
             </div>
           ))}
         </div>
