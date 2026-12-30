@@ -587,11 +587,11 @@ export default function App() {
           <span className="rounded-md bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-500">Live data</span>
           <button className="btn btn-ghost btn-sm ml-auto" onClick={loadData}><RefreshCw size={14} /> Refresh</button>
         </div>
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+        <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-5">
           {kpis.map((k) => (
-            <div key={k.label} className="rounded-2xl px-4 py-3 text-white shadow-lg" style={{ background: k.bg, fontFamily: "Calibri, Arial, sans-serif" }}>
+            <div key={k.label} className="rounded-xl px-3 py-2 text-white shadow" style={{ background: k.bg, fontFamily: "Calibri, Arial, sans-serif" }}>
               <div className="text-[12px] font-bold text-white">{k.label}</div>
-              <div className="mt-1 break-words text-center text-[18px] font-bold leading-tight text-white">{k.value}</div>
+              <div className="break-words text-center text-[18px] font-bold leading-tight text-white">{k.value}</div>
             </div>
           ))}
         </div>
