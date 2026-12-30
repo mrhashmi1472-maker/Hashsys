@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   RefreshCw, LogOut, Plus, Search, Eye, Pencil, Printer, Check, Undo2, X,
-  Trash2, Wallet, Landmark, FileText, ShieldCheck, BookOpen, LayoutDashboard, DollarSign, TrendingUp, CreditCard,
+  Trash2, Download, Wallet, Landmark, FileText, ShieldCheck, BookOpen,
 } from "lucide-react";
 
 /* ---------------- types & master data ---------------- */
@@ -14,15 +14,14 @@ interface Voucher {
   chequeRef?: string; clearingDate?: string; reversalOf?: string; reversedBy?: string;
   preparedBy: string; approvedBy?: string;
 }
-interface AppUser { key: string; name: string; username: string; password: string; mustChangePassword?: boolean; role: string; branch: string; status: string }
+interface AppUser { key: string; name: string; role: string; branch: string; status: string }
 interface Audit { id: string; at: string; user: string; action: string; voucherNo: string; summary: string }
 
-const BRANCHES = ["Kasur Branch", "Lalyani Branch"];
-const normBranch = (b: string) => BRANCHES.includes(b) ? b : "Kasur Branch";
+const BRANCHES = ["Head Office", "Kasur Branch", "Lahore Branch"];
 const CASH = "50101-0001";
 const ABL = "50102-0001";
-interface Account { code: string; name: string; type: string; isBank?: boolean; isCash?: boolean; parent?: string; isHead?: boolean; active?: boolean }
-const SEED_ACCOUNTS: Account[] = [
+interface Account { code: string; name: string; type: string; isBank?: boolean; isCash?: boolean }
+const ACCOUNTS: Account[] = [
   { code: CASH, name: "Cash in Hand", type: "Asset", isCash: true },
   { code: ABL, name: "ABL (0011680777810013)", type: "Asset", isBank: true },
   { code: "50102-0002", name: "Meezan Bank (0102345678901)", type: "Asset", isBank: true },
@@ -35,41 +34,12 @@ const SEED_ACCOUNTS: Account[] = [
   { code: "40101-0001", name: "Sales - Feed", type: "Income" },
   { code: "40102-0001", name: "Other Income", type: "Income" },
   { code: "60101-0001", name: "Purchases - Raw Material", type: "Expense" },
-  { code: "70101-0001", name: "Salaries", type: "Expense", isHead: true },
-  { code: "70101-0002", name: "Saeed Ahmad Shan - Accounts Manager", type: "Expense", parent: "70101-0001" },
-  { code: "70101-0003", name: "Zunair Hashmi - Account Assistant", type: "Expense", parent: "70101-0001" },
-  { code: "70101-0004", name: "Hassan Ali - Accounts Assistant", type: "Expense", parent: "70101-0001" },
-  { code: "70101-0005", name: "Junaid Ali - Accounts Assistant", type: "Expense", parent: "70101-0001" },
-  { code: "70102-0000", name: "Overtime", type: "Expense", isHead: true },
-  { code: "70102-0001", name: "Saeed Ahmad Shan - Accounts Manager", type: "Expense", parent: "70102-0000" },
-  { code: "70102-0002", name: "Zunair Hashmi - Account Assistant", type: "Expense", parent: "70102-0000" },
-  { code: "70102-0003", name: "Hassan Ali - Accounts Assistant", type: "Expense", parent: "70102-0000" },
-  { code: "70102-0004", name: "Junaid Ali - Accounts Assistant", type: "Expense", parent: "70102-0000" },
+  { code: "70101-0001", name: "Salaries Expense", type: "Expense" },
   { code: "70201-0001", name: "Rent Expense", type: "Expense" },
   { code: "70301-0001", name: "Utilities Expense", type: "Expense" },
   { code: "70427-0017", name: "Generator Maintenance Exp", type: "Expense" },
   { code: "70501-0001", name: "Transport / Freight Exp", type: "Expense" },
 ];
-interface UiSettings { erpName: string; erpSuffix: string; company: string; address: string; phone: string; theme: string; font: string; cardScheme: string; cardColors: string[]; cardSolid: boolean; cardText: string; navPos: string }
-const DEFAULT_SETTINGS: UiSettings = { erpName: "HashBooks", erpSuffix: "ERP Sys", company: "Hash Feed Mills (Pvt) Ltd", address: "Industrial Estate, Kasur, Punjab", phone: "049-2760000", theme: "Original", font: "Calibri", cardScheme: "Current", cardColors: ["#059669", "#7c3aed", "#2563eb", "#ea580c", "#0284c7"], cardSolid: false, cardText: "white", navPos: "top" };
-const CARD_SCHEMES: Record<string, string[]> = {
-  Current: ["linear-gradient(135deg,#22c55e,#059669)", "linear-gradient(135deg,#a855f7,#7c3aed)", "linear-gradient(135deg,#3b82f6,#2563eb)", "linear-gradient(135deg,#fb923c,#ea580c)", "linear-gradient(135deg,#06b6d4,#0284c7)"],
-  Ocean: ["linear-gradient(135deg,#06b6d4,#0369a1)", "linear-gradient(135deg,#38bdf8,#2563eb)", "linear-gradient(135deg,#2dd4bf,#0f766e)", "linear-gradient(135deg,#60a5fa,#1d4ed8)", "linear-gradient(135deg,#22d3ee,#155e75)"],
-  Sunset: ["linear-gradient(135deg,#fb923c,#dc2626)", "linear-gradient(135deg,#f472b6,#db2777)", "linear-gradient(135deg,#facc15,#ea580c)", "linear-gradient(135deg,#c084fc,#7c3aed)", "linear-gradient(135deg,#fb7185,#be123c)"],
-  Forest: ["linear-gradient(135deg,#4ade80,#15803d)", "linear-gradient(135deg,#a3e635,#4d7c0f)", "linear-gradient(135deg,#34d399,#065f46)", "linear-gradient(135deg,#d6a419,#92400e)", "linear-gradient(135deg,#2dd4bf,#134e4a)"],
-  Royal: ["linear-gradient(135deg,#a855f7,#6d28d9)", "linear-gradient(135deg,#818cf8,#4338ca)", "linear-gradient(135deg,#e879f9,#a21caf)", "linear-gradient(135deg,#60a5fa,#1e3a8a)", "linear-gradient(135deg,#c084fc,#581c87)"],
-  Mono: ["linear-gradient(135deg,#3b82f6,#1d4ed8)", "linear-gradient(135deg,#3b82f6,#1d4ed8)", "linear-gradient(135deg,#3b82f6,#1d4ed8)", "linear-gradient(135deg,#3b82f6,#1d4ed8)", "linear-gradient(135deg,#3b82f6,#1d4ed8)"],
-  Pastel: ["linear-gradient(135deg,#bbf7d0,#86efac)", "linear-gradient(135deg,#e9d5ff,#c4b5fd)", "linear-gradient(135deg,#bfdbfe,#93c5fd)", "linear-gradient(135deg,#fed7aa,#fdba74)", "linear-gradient(135deg,#a5f3fc,#67e8f9)"],
-};
-const THEMES: Record<string, [string, string]> = {
-  Original: ["#4f46e5", "#1e3a8a"], Blue: ["#2563eb", "#1e3a8a"], Green: ["#059669", "#064e3b"], Emerald: ["#10b981", "#065f46"],
-  Purple: ["#7c3aed", "#4c1d95"], Violet: ["#8b5cf6", "#5b21b6"], Fuchsia: ["#c026d3", "#701a75"], Pink: ["#db2777", "#831843"],
-  Rose: ["#e11d48", "#881337"], Red: ["#dc2626", "#7f1d1d"], Maroon: ["#991b1b", "#450a0a"], Orange: ["#ea580c", "#7c2d12"],
-  Amber: ["#d97706", "#78350f"], Brown: ["#92400e", "#451a03"], Lime: ["#65a30d", "#365314"], Teal: ["#0d9488", "#134e4a"],
-  Turquoise: ["#14b8a6", "#115e59"], Cyan: ["#0891b2", "#164e63"], Sky: ["#0284c7", "#0c4a6e"], Navy: ["#1d4ed8", "#172554"],
-  Indigo: ["#4338ca", "#312e81"], Slate: ["#475569", "#1e293b"], Dark: ["#334155", "#0f172a"], Black: ["#111827", "#000000"],
-};
-let ACCOUNTS: Account[] = [...SEED_ACCOUNTS];
 const acct = (code: string) => ACCOUNTS.find((a) => a.code === code);
 const acctLabel = (code: string) => { const a = acct(code); return a ? `${a.name} (${a.code})` : code; };
 const TYPE_LABEL: Record<VType, string> = {
@@ -79,7 +49,6 @@ const VTYPES: VType[] = ["CRV", "BRV", "BPV", "CPV", "JV"];
 const fmt = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const totalOf = (v: Voucher) => v.lines.reduce((s, l) => s + l.debit, 0);
 const today = () => new Date().toISOString().slice(0, 10);
-const fmtDate = (d: string) => { if (!d) return ""; const [y,m,dd]=d.split("-"); const mon=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][Number(m)-1]; return mon?`${dd}-${mon}-${y}`:d; };
 
 function amountInWords(n: number): string {
   const ones = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen"];
@@ -105,21 +74,37 @@ function amountInWords(n: number): string {
    records, so numbering begins at 00001 per type + branch. */
 const L = (account: string, narration: string, debit = 0, credit = 0): Line => ({ account, narration, debit, credit });
 const MASTER_USERS: AppUser[] = [
-  { key: "master-u1", name: "Zunair", username: "zunair", password: "", mustChangePassword: false, role: "Admin", branch: "Kasur Branch", status: "Active" },
+  { key: "master-u1", name: "Zunair", role: "Admin", branch: "Head Office", status: "Active" },
 ];
 
-/* Backend: Vercel Function /api/records -> Neon Postgres.
-   Passwords hashed server-side (scrypt), session in HttpOnly cookie. */
+/* ---------------- records API ---------------- */
+/* Standalone localStorage storage (free Vercel test version).
+   Data is saved in this browser only. */
 async function api(action: string, args: Record<string, unknown>): Promise<any> {
-  const res = await fetch("/api/records", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    credentials: "same-origin",
-    body: JSON.stringify({ action, args }),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
-  return data;
+  const collection = String(args.collection || "items");
+  const storeKey = `hashbooks_${collection}`;
+  const read = (): { id: string; value: unknown }[] => {
+    try { return JSON.parse(localStorage.getItem(storeKey) || "[]"); } catch { return []; }
+  };
+  const write = (rows: { id: string; value: unknown }[]) =>
+    localStorage.setItem(storeKey, JSON.stringify(rows));
+  if (action === "records.list") return { records: read() };
+  if (action === "records.create") {
+    const rows = read();
+    const id = `local-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+    rows.push({ id, value: args.value });
+    write(rows);
+    return { id };
+  }
+  if (action === "records.replace") {
+    const rows = read();
+    const i = rows.findIndex((r) => r.id === args.id);
+    if (i >= 0) rows[i] = { id: String(args.id), value: args.value };
+    else rows.push({ id: String(args.id), value: args.value });
+    write(rows);
+    return { id: args.id };
+  }
+  throw new Error(`Unknown action ${action}`);
 }
 
 interface Entry { account: string; narration: string; amount: string }
@@ -129,7 +114,7 @@ interface FormState {
   chequeRef: string; clearingDate: string; entries: Entry[]; jvLines: JvLine[];
 }
 const blankForm = (): FormState => ({
-  date: today(), branch: "Kasur Branch", description: "", bank: ABL, chequeRef: "", clearingDate: "",
+  date: today(), branch: "Head Office", description: "", bank: ABL, chequeRef: "", clearingDate: "",
   entries: [{ account: "40101-0001", narration: "", amount: "" }],
   jvLines: [
     { account: "30101-0001", narration: "", debit: "", credit: "" },
@@ -138,36 +123,24 @@ const blankForm = (): FormState => ({
 });
 
 export default function App() {
-  const [module, setModule] = useState<"Dashboard" | "Accounting" | "Security" | "UI Settings">("Dashboard");
-  const [acctTab, setAcctTab] = useState<"Dashboard" | "Accounts Ledger" | "Vouchers" | "Financial Reports" | "Chart of Accounts">("Vouchers");
+  const [module, setModule] = useState<"Dashboard" | "Accounting" | "Security">("Dashboard");
+  const [acctTab, setAcctTab] = useState<"Dashboard" | "Accounts Ledger" | "Vouchers" | "Financial Reports">("Vouchers");
   const [vType, setVType] = useState<VType>("CPV");
   const [vouchers, setVouchers] = useState<Voucher[]>([]);
-  const [accounts, setAccountsState] = useState<Account[]>(SEED_ACCOUNTS);
-  const setAccounts = (list: Account[]) => { ACCOUNTS = list; setAccountsState(list); };
-  const [acctForm, setAcctForm] = useState<null | { original?: string; code: string; name: string; type: string; parent: string; isHead: boolean; isBank: boolean }>(null);
-  const [coaSearch, setCoaSearch] = useState("");
-  const [settings, setSettings] = useState<UiSettings>(() => { try { const c = localStorage.getItem("hb-ui-settings"); return c ? { ...DEFAULT_SETTINGS, ...JSON.parse(c) } : DEFAULT_SETTINGS; } catch { return DEFAULT_SETTINGS; } });
-  const settingsRecId = useRef<string>("");
   const [users, setUsers] = useState<AppUser[]>(MASTER_USERS);
   const [audits, setAudits] = useState<Audit[]>([]);
   const [offline, setOffline] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [bootDone, setBootDone] = useState(() => { try { return !!localStorage.getItem("hb-ui-settings"); } catch { return false; } });
   const [toast, setToast] = useState("");
   const [busy, setBusy] = useState(false);
-  const [currentUser, setCurrentUser] = useState<AppUser | null>(null);
-  const [loginForm, setLoginForm] = useState({ username: "", password: "" });
-  const [loginError, setLoginError] = useState("");
-  const [pwForm, setPwForm] = useState({ current: "", next: "", confirm: "" });
-  const [resetUser, setResetUser] = useState<AppUser | null>(null);
-  const [resetPw, setResetPw] = useState({ next: "", confirm: "" });
-  const [gFrom] = useState(`${new Date().getFullYear()}-01-01`);
-  const [gTo] = useState(`${new Date().getFullYear()}-12-31`);
+  const [signedOut, setSignedOut] = useState(false);
+  const [gFrom, setGFrom] = useState(`${new Date().getFullYear()}-01-01`);
+  const [gTo, setGTo] = useState(`${new Date().getFullYear()}-12-31`);
 
   const [statusFilter, setStatusFilter] = useState("All Status");
   const [search, setSearch] = useState("");
-  const [fFrom, setFFrom] = useState(today()); const [fTo, setFTo] = useState(today());
-  const [aFrom, setAFrom] = useState(today()); const [aTo, setATo] = useState(today());
+  const [fFrom, setFFrom] = useState(""); const [fTo, setFTo] = useState("");
+  const [aFrom, setAFrom] = useState(""); const [aTo, setATo] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
 
   const [modal, setModal] = useState<null | { mode: "create" | "edit" | "view" | "print"; type: VType; voucher?: Voucher }>(null);
@@ -179,86 +152,46 @@ export default function App() {
   const [ledgerFrom, setLedgerFrom] = useState(`${new Date().getFullYear()}-01-01`);
   const [ledgerTo, setLedgerTo] = useState(`${new Date().getFullYear()}-12-31`);
   const [reportTab, setReportTab] = useState<"Trial Balance" | "Profit & Loss" | "Balance Sheet">("Trial Balance");
-  const [newUser, setNewUser] = useState({ name: "", username: "", password: "", role: "Accountant", branch: "Kasur Branch" });
+  const [newUser, setNewUser] = useState({ name: "", role: "Accountant", branch: "Head Office" });
 
   const voucherRecIds = useRef<Record<string, string>>({});
-  const accountRecIds = useRef<Record<string, string>>({});
   const userRecIds = useRef<Record<string, string>>({});
 
   const showToast = (m: string) => { setToast(m); window.setTimeout(() => setToast(""), 4200); };
 
   async function loadData() {
     try {
-      const [v, u, a, ac, st] = await Promise.all([
+      const [v, u, a] = await Promise.all([
         api("records.list", { collection: "vouchers", limit: 100 }),
         api("records.list", { collection: "users", limit: 100 }),
         api("records.list", { collection: "audit", limit: 100 }),
-        api("records.list", { collection: "accounts", limit: 100 }),
-        api("records.list", { collection: "settings", limit: 10 }),
       ]);
       const vRecs = (v.records || []) as { id: string; value: Voucher }[];
       vRecs.forEach((r) => { voucherRecIds.current[r.value.key] = r.id; });
       const merged: Voucher[] = [];
       vRecs.forEach((r) => {
         const i = merged.findIndex((x) => x.key === r.value.key);
-        if (i >= 0) merged[i] = r.value; else merged.push({ ...r.value, branch: normBranch(r.value.branch) });
+        if (i >= 0) merged[i] = r.value; else merged.push(r.value);
       });
       setVouchers(merged);
-      const acRecs = (ac.records || []) as { id: string; value: Account }[];
-      if (acRecs.length) {
-        const byCode = new Map<string, Account>();
-        acRecs.forEach((r) => { accountRecIds.current[r.value.code] = r.id; byCode.set(r.value.code, r.value); });
-        for (const seed of SEED_ACCOUNTS) {
-          const existing = byCode.get(seed.code);
-          if (!existing) {
-            byCode.set(seed.code, seed);
-            try { const rec = await api("records.create", { collection: "accounts", value: seed, idempotency_key: `hb-acct-${seed.code}` }); accountRecIds.current[seed.code] = rec.id; } catch {}
-          } else if (seed.code === "70101-0001" && (!existing.isHead || existing.name !== "Salaries")) {
-            const upd = { ...existing, name: "Salaries", isHead: true }; byCode.set(seed.code, upd);
-            try { await api("records.replace", { collection: "accounts", id: accountRecIds.current[seed.code], value: upd }); } catch {}
-          }
-        }
-        setAccounts([...byCode.values()].sort((x, y) => x.code.localeCompare(y.code)));
-      } else {
-        for (const seed of SEED_ACCOUNTS) {
-          try { const rec = await api("records.create", { collection: "accounts", value: seed, idempotency_key: `hb-acct-${seed.code}` }); accountRecIds.current[seed.code] = rec.id; } catch {}
-        }
-        setAccounts([...SEED_ACCOUNTS]);
-      }
-      const stRecs = (st.records || []) as { id: string; value: UiSettings }[];
-      if (stRecs.length) { settingsRecId.current = stRecs[stRecs.length - 1].id; { const loaded = { ...DEFAULT_SETTINGS, ...stRecs[stRecs.length - 1].value }; setSettings(loaded); try { localStorage.setItem("hb-ui-settings", JSON.stringify(loaded)); } catch {} } }
       const uRecs = (u.records || []) as { id: string; value: AppUser }[];
       uRecs.forEach((r) => { userRecIds.current[r.value.key] = r.id; });
       const mergedU = [...MASTER_USERS];
       uRecs.forEach((r) => {
-        const val: AppUser = { ...r.value, username: (r.value.username || r.value.name || "").toLowerCase(), password: "", mustChangePassword: !!r.value.mustChangePassword, branch: normBranch(r.value.branch) };
-        const i = mergedU.findIndex((x) => x.key === val.key);
-        if (i >= 0) mergedU[i] = val; else mergedU.push(val);
+        const i = mergedU.findIndex((x) => x.key === r.value.key);
+        if (i >= 0) mergedU[i] = r.value; else mergedU.push(r.value);
       });
       setUsers(mergedU);
       const aRecs = ((a.records || []) as { value: Audit }[]).map((r) => r.value);
       setAudits([...aRecs].sort((x, y) => y.at.localeCompare(x.at)));
       setOffline(false);
-    } catch (e: any) {
-      if (!String(e?.message || "").includes("Not signed in")) setOffline(true);
+    } catch {
+      setOffline(true);
     } finally {
       setLoading(false);
     }
   }
-  useEffect(() => {
-    (async () => {
-      try {
-        try {
-          const st = await api("records.list", { collection: "settings", limit: 10 });
-          const recs = (st.records || []) as { id: string; value: UiSettings }[];
-          if (recs.length) { settingsRecId.current = recs[recs.length - 1].id; const loaded = { ...DEFAULT_SETTINGS, ...recs[recs.length - 1].value }; setSettings(loaded); try { localStorage.setItem("hb-ui-settings", JSON.stringify(loaded)); } catch {} }
-        } catch { /* settings need login; cache/default used after gate */ }
-        const me = await api("auth.me", {});
-        if (me.user) { setCurrentUser(me.user); await loadData(); }
-      } catch { /* not signed in */ }
-      setLoading(false); setBootDone(true);
-    })();
-  }, []);
+  useEffect(() => { loadData(); }, []);
 
   async function persistVoucher(v: Voucher): Promise<boolean> {
     if (offline) return false;
@@ -277,7 +210,7 @@ export default function App() {
     const entry: Audit = {
       id: `a-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       at: new Date().toISOString().slice(0, 16).replace("T", " "),
-      user: currentUser?.name || "Zunair", action, voucherNo, summary,
+      user: "Zunair", action, voucherNo, summary,
     };
     setAudits((prev) => [entry, ...prev]);
     if (!offline) {
@@ -286,7 +219,7 @@ export default function App() {
     }
   }
   const savedMsg = (ok: boolean, what: string) =>
-    showToast(ok ? what : `${what} (could not save to database)`);
+    showToast(ok ? what : `${what} (could not save in browser storage)`);
 
   /* ---------------- derived ---------------- */
   const approved = useMemo(() => vouchers.filter((v) => v.status === "APPROVED"), [vouchers]);
@@ -300,13 +233,13 @@ export default function App() {
 
   const filtered = useMemo(() => vouchers
     .filter((v) => v.type === vType)
-    .filter((v) => statusFilter === "All Status" || v.status === statusFilter.toUpperCase())
+    .filter((v) => statusFilter === "All Status" || v.status === statusFilter)
     .filter((v) => !aFrom || v.date >= aFrom)
     .filter((v) => !aTo || v.date <= aTo)
     .filter((v) => {
       const q = search.trim().toLowerCase();
       if (!q) return true;
-      return [v.no, v.description, ...v.lines.flatMap((l) => [acctLabel(l.account), acct(l.account)?.name || "", l.account, l.narration])]
+      return [v.no, v.branch, v.description, ...v.lines.map((l) => acctLabel(l.account))]
         .join(" ").toLowerCase().includes(q);
     })
     .sort((a, b) => b.date.localeCompare(a.date) || b.no.localeCompare(a.no)),
@@ -388,7 +321,7 @@ export default function App() {
 
   async function doApprove(v: Voucher) {
     setBusy(true);
-    const updated: Voucher = { ...v, status: "APPROVED", approvedBy: currentUser?.name || "Zunair" };
+    const updated: Voucher = { ...v, status: "APPROVED", approvedBy: "Zunair" };
     const ok = await persistVoucher(updated);
     setVouchers((prev) => prev.map((x) => (x.key === v.key ? updated : x)));
     await addAudit("APPROVE", v.no, `CREATED → APPROVED · Rs. ${fmt(totalOf(v))} posted to ledger`);
@@ -402,7 +335,7 @@ export default function App() {
       type: v.type, no: nextNo(v.type, v.branch, vouchers), date: today(), branch: v.branch,
       description: `Reversal of ${v.no} — ${v.description}`, status: "APPROVED",
       lines: v.lines.map((l) => L(l.account, `Reversal: ${l.narration}`, l.credit, l.debit)),
-      chequeRef: v.chequeRef, reversalOf: v.no, preparedBy: currentUser?.name || "Zunair", approvedBy: currentUser?.name || "Zunair",
+      chequeRef: v.chequeRef, reversalOf: v.no, preparedBy: "Zunair", approvedBy: "Zunair",
     };
     const updated: Voucher = { ...v, reversedBy: rev.no };
     const ok1 = await persistVoucher(rev);
@@ -418,7 +351,7 @@ export default function App() {
     setBusy(true);
     let allOk = true;
     for (const v of targets) {
-      const updated: Voucher = { ...v, status: "APPROVED", approvedBy: currentUser?.name || "Zunair" };
+      const updated: Voucher = { ...v, status: "APPROVED", approvedBy: "Zunair" };
       if (!(await persistVoucher(updated))) allOk = false;
       setVouchers((prev) => prev.map((x) => (x.key === v.key ? updated : x)));
       await addAudit("APPROVE", v.no, `CREATED → APPROVED (batch) · Rs. ${fmt(totalOf(v))} posted to ledger`);
@@ -426,158 +359,21 @@ export default function App() {
     setSelected([]); setBusy(false);
     savedMsg(allOk, `${targets.length} voucher(s) approved.`);
   }
-  async function bulkUnapprove() {
-    const targets = filtered.filter((v) => selected.includes(v.key) && v.status === "APPROVED");
-    if (!targets.length) { showToast("Select at least one APPROVED voucher to unapprove."); return; }
-    setBusy(true); let allOk = true;
-    for (const v of targets) {
-      const updated: Voucher = { ...v, status: "CREATED", approvedBy: undefined };
-      if (!(await persistVoucher(updated))) allOk = false;
-      setVouchers((prev) => prev.map((x) => (x.key === v.key ? updated : x)));
-      await addAudit("UNAPPROVE", v.no, `APPROVED → CREATED (batch) · Rs. ${fmt(totalOf(v))} removed from ledger`);
-    }
-    setSelected([]); setBusy(false);
-    savedMsg(allOk, `${targets.length} voucher(s) unapproved.`);
+  function exportCsv() {
+    const rows = [["Date", "Voucher No", "Branch", "Status", "Description", "Total Amount"],
+      ...filtered.map((v) => [v.date, v.no, v.branch, v.status, v.description, totalOf(v).toFixed(2)])];
+    const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+    const a = document.createElement("a");
+    a.href = url; a.download = `${vType}-vouchers.csv`; a.click();
+    URL.revokeObjectURL(url);
+    showToast(`Exported ${filtered.length} ${vType} voucher(s) to CSV.`);
   }
 
-
-  async function persistAccount(a: Account): Promise<boolean> {
-    try {
-      const existing = accountRecIds.current[a.code];
-      if (existing) await api("records.replace", { collection: "accounts", id: existing, value: a });
-      else { const rec = await api("records.create", { collection: "accounts", value: a, idempotency_key: `hb-acct-${a.code}-${Date.now()}` }); accountRecIds.current[a.code] = rec.id; }
-      return true;
-    } catch { setOffline(true); return false; }
-  }
-  async function saveAccount() {
-    if (!acctForm) return;
-    let code = acctForm.code.trim(); const name = acctForm.name.trim();
-    if (!name) { showToast("Account name is required."); return; }
-    if (!code && acctForm.original) code = acctForm.original;
-    if (!code) {
-      if (acctForm.parent) {
-        const prefix = acctForm.parent.split("-")[0];
-        const usedSuffix = accounts.filter((a) => a.code.startsWith(prefix + "-")).map((a) => parseInt(a.code.split("-")[1] || "0", 10)).filter((n) => !isNaN(n));
-        code = `${prefix}-${String((usedSuffix.length ? Math.max(...usedSuffix) : 0) + 1).padStart(4, "0")}`;
-      } else {
-        const prefixes = accounts.filter((a) => a.type === acctForm.type).map((a) => parseInt(a.code.split("-")[0], 10)).filter((n) => !isNaN(n));
-        const base = { Asset: 30101, Liability: 20101, Equity: 10101, Income: 40101, Expense: 70101 }[acctForm.type] || 70101;
-        code = `${(prefixes.length ? Math.max(...prefixes) : base - 1) + 1}-0001`;
-      }
-    }
-    const dup = accounts.find((a) => a.code === code && a.code !== acctForm.original);
-    if (dup) { showToast(`Code ${code} already exists (${dup.name}).`); return; }
-    if (acctForm.parent === code) { showToast("Account cannot be under itself."); return; }
-    const used = acctForm.original ? vouchers.some((v) => v.lines.some((l) => l.account === acctForm.original)) : false;
-    if (acctForm.original && code !== acctForm.original && used) { showToast("Code cannot change: vouchers already posted on this account. Rename/move is allowed."); return; }
-    const parentAcct = acctForm.parent ? acct(acctForm.parent) : undefined;
-    const prev = acctForm.original ? acct(acctForm.original) : undefined;
-    const updated: Account = { ...prev, code, name, type: parentAcct ? parentAcct.type : acctForm.type, parent: acctForm.parent || undefined, isHead: acctForm.isHead || undefined, isBank: acctForm.isBank || undefined, active: prev?.active };
-    if (prev?.isCash) updated.isCash = true;
-    if (code === CASH || code === ABL) { updated.isHead = undefined; }
-    const ok = await persistAccount(updated);
-    let list = acctForm.original ? accounts.map((a) => a.code === acctForm.original ? updated : (a.parent === acctForm.original && code !== acctForm.original ? { ...a, parent: code } : a)) : [...accounts, updated];
-    if (acctForm.original && code !== acctForm.original) {
-      for (const child of list.filter((a) => a.parent === code)) await persistAccount(child);
-      const old = { ...prev!, active: false }; await persistAccount(old);
-    }
-    list = [...list].sort((x, y) => x.code.localeCompare(y.code));
-    setAccounts(list); setAcctForm(null);
-    await addAudit("ACCOUNT", code, `${acctForm.original ? "Edited" : "Created"} account ${code} ${name}${parentAcct ? ` under ${parentAcct.name}` : ""}`);
-    savedMsg(ok, `Account ${code} saved.`);
-  }
-  async function deleteAccount(a: Account) {
-    if (a.code === CASH || a.code === ABL) { showToast("Cash/Bank locked accounts cannot be deleted."); return; }
-    if (accounts.some((x) => x.parent === a.code && x.active !== false)) { showToast("Move/delete its sub-accounts first."); return; }
-    const used = vouchers.some((v) => v.lines.some((l) => l.account === a.code));
-    const updated = { ...a, active: false };
-    const ok = await persistAccount(updated);
-    setAccounts(accounts.map((x) => x.code === a.code ? updated : x));
-    await addAudit("ACCOUNT", a.code, `Deleted (deactivated) account ${a.code} ${a.name}${used ? " — history kept" : ""}`);
-    savedMsg(ok, used ? "Account deactivated. Old vouchers/ledger history kept." : "Account deleted.");
-  }
-  async function reactivateAccount(a: Account) {
-    const updated = { ...a, active: true }; await persistAccount(updated);
-    setAccounts(accounts.map((x) => x.code === a.code ? updated : x)); showToast(`Account ${a.code} reactivated.`);
-  }
-  async function saveSettings(next: UiSettings) {
-    setSettings(next); try { localStorage.setItem("hb-ui-settings", JSON.stringify(next)); } catch {}
-    try {
-      if (settingsRecId.current) await api("records.replace", { collection: "settings", id: settingsRecId.current, value: next });
-      else { const rec = await api("records.create", { collection: "settings", value: next, idempotency_key: "hb-settings-main" }); settingsRecId.current = rec.id; }
-      showToast("User Interface Settings saved for all users.");
-    } catch { showToast("Settings applied here, but saving to database failed."); }
-  }
-  async function persistUser(u: AppUser): Promise<boolean> {
-    try {
-      const existing = userRecIds.current[u.key];
-      if (existing) await api("records.replace", { collection: "users", id: existing, value: u });
-      else {
-        const rec = await api("records.create", { collection: "users", value: u, idempotency_key: `hb-user-${u.key}` });
-        userRecIds.current[u.key] = rec.id;
-      }
-      return true;
-    } catch { return false; }
-  }
-  async function doLogin(e: any) {
-    e.preventDefault();
-    try {
-      const { user } = await api("auth.login", { username: loginForm.username.trim(), password: loginForm.password });
-      setLoginError(""); setCurrentUser(user);
-      if (user.mustChangePassword) window.history.replaceState(null, "", "#/change-password");
-      setLoginForm({ username: "", password: "" });
-      if (!user.mustChangePassword) await loadData();
-    } catch (err: any) {
-      setLoginError(err?.message || "Invalid username or password.");
-    }
-  }
-  function doLogout() {
-    api("auth.logout", {}).catch(() => {});
-    setCurrentUser(null); setModule("Dashboard");
-  }
-  async function changeMyPassword() {
-    if (!currentUser) return;
-    if (pwForm.next.length < 6) { showToast("New password must be at least 6 characters."); return; }
-    if (pwForm.next === pwForm.current) { showToast("New password cannot be the same as the temporary/current password."); return; }
-    if (pwForm.next !== pwForm.confirm) { showToast("New password and confirm password do not match."); return; }
-    try {
-      const { user } = await api("auth.changePassword", { current: pwForm.current, next: pwForm.next });
-      if (window.location.hash === "#/change-password") window.history.replaceState(null, "", window.location.pathname);
-      setUsers((prev) => prev.map((u) => u.key === user.key ? user : u));
-      setCurrentUser(user); setPwForm({ current: "", next: "", confirm: "" });
-      await loadData();
-      await addAudit("PASSWORD_CHANGED", "—", `PASSWORD_CHANGED for ${user.name} (${user.username})`);
-      showToast("Password changed successfully.");
-    } catch (err: any) { showToast(err?.message || "Could not change password."); }
-  }
-  function adminResetPassword(u: AppUser) { setResetUser(u); setResetPw({ next: "", confirm: "" }); }
-  async function submitAdminResetPassword() {
-    if (!resetUser) return;
-    const u = resetUser; const np = resetPw.next;
-    if (np.length < 6) { showToast("Password must be at least 6 characters."); return; }
-    if (np !== resetPw.confirm) { showToast("New password and confirm password do not match."); return; }
-    const updated = { ...u, password: np, mustChangePassword: true };
-    await persistUser(updated);
-    setUsers((prev) => prev.map((x) => x.key === u.key ? { ...updated, password: "" } : x));
-    if (currentUser?.key === u.key) setCurrentUser({ ...updated, password: "" });
-    await addAudit("USER", "—", `Password reset for ${u.name} by ${currentUser?.name || "Admin"}`);
-    setResetUser(null); setResetPw({ next: "", confirm: "" });
-    showToast(`Temporary password set for ${u.name}. They must change it on next login.`);
-  }
-  async function toggleUserStatus(u: AppUser) {
-    if (u.key === "master-u1") { showToast("Main admin cannot be deactivated."); return; }
-    const updated = { ...u, status: u.status === "Active" ? "Inactive" : "Active" };
-    await persistUser(updated);
-    setUsers((prev) => prev.map((x) => x.key === u.key ? updated : x));
-    showToast(`${u.name} is now ${updated.status}.`);
-  }
   async function addUser() {
-    if (!newUser.name.trim() || !newUser.username.trim() || newUser.password.length < 6 || busy) return;
-    if (users.some((u) => u.username.toLowerCase() === newUser.username.trim().toLowerCase())) {
-      showToast("Username already exists. Choose another."); return;
-    }
+    if (!newUser.name.trim() || busy) return;
     setBusy(true);
-    const u: AppUser = { key: `u-${Date.now()}`, name: newUser.name.trim(), username: newUser.username.trim().toLowerCase(), password: newUser.password, mustChangePassword: true, role: newUser.role, branch: newUser.branch, status: "Active" };
+    const u: AppUser = { key: `u-${Date.now()}`, name: newUser.name.trim(), role: newUser.role, branch: newUser.branch, status: "Active" };
     let ok = false;
     if (!offline) {
       try {
@@ -585,9 +381,9 @@ export default function App() {
         userRecIds.current[u.key] = rec.id; ok = true;
       } catch { setOffline(true); }
     }
-    setUsers((prev) => [...prev, { ...u, password: "" }]);
+    setUsers((prev) => [...prev, u]);
     await addAudit("USER", "—", `User added: ${u.name} (${u.role}, ${u.branch})`);
-    setNewUser({ name: "", username: "", password: "", role: "Accountant", branch: "Kasur Branch" });
+    setNewUser({ name: "", role: "Accountant", branch: "Head Office" });
     setBusy(false);
     savedMsg(ok, `User ${u.name} added.`);
   }
@@ -595,14 +391,15 @@ export default function App() {
   /* ---------------- shared bits ---------------- */
   const badge = (s: Status) => (
     <span className="inline-block rounded-full px-2 py-0.5 text-[11px] font-bold"
-      style={{ background: "#e5e7eb", color: "#374151" }}>
+      style={s === "APPROVED" ? { background: "var(--green-bg)", color: "var(--green-ink)" } : { background: "var(--amber-bg)", color: "var(--amber-ink)" }}>
       {s}
     </span>
   );
-  const heading = !currentUser ? "Login"
+  const heading = signedOut ? "Signed out"
     : module === "Dashboard" ? "Dashboard"
-     : module === "Security" ? "Security" : module === "UI Settings" ? "User Interface Settings"
-    : "Accounting & Finance";
+    : module === "Security" ? "Security"
+    : acctTab === "Vouchers" ? `Vouchers — ${TYPE_LABEL[vType]} (${vType})`
+    : acctTab;
 
   function renderDashboard() {
     const recent = [...vouchers].sort((a, b) => b.date.localeCompare(a.date) || b.no.localeCompare(a.no)).slice(0, 6);
@@ -610,26 +407,22 @@ export default function App() {
       t, total: approved.filter((v) => v.type === t && inRange(v)).reduce((s, v) => s + totalOf(v), 0),
     }));
     const maxBar = Math.max(1, ...byType.map((x) => x.total));
-    const pending = vouchers.filter((v) => v.status === "CREATED").length;
     const kpis = [
-      { label: "Cash Balance", value: `Rs. ${fmt(balanceOf(CASH))}`, sub: "Cash in Hand", badge: "Live", icon: <Wallet size={20} />, bg: "linear-gradient(135deg,#22c55e,#059669)" },
-      { label: "Bank Balance", value: `Rs. ${fmt(bankBalance)}`, sub: "All bank accounts", badge: "Live", icon: <Landmark size={20} />, bg: "linear-gradient(135deg,#a855f7,#7c3aed)" },
-      { label: "Receipts", value: `Rs. ${fmt(receipts)}`, sub: "Approved, this year", badge: "CRV + BRV", icon: <Plus size={20} />, bg: "linear-gradient(135deg,#3b82f6,#2563eb)" },
-      { label: "Payments", value: `Rs. ${fmt(payments)}`, sub: "Approved, this year", badge: "CPV + BPV", icon: <Undo2 size={20} />, bg: "linear-gradient(135deg,#fb923c,#ea580c)" },
-      { label: "Total Vouchers", value: String(vouchers.length), sub: `${approved.length} approved`, badge: "All types", icon: <FileText size={20} />, bg: "linear-gradient(135deg,#06b6d4,#0284c7)" },
+      { label: "Total Vouchers", value: String(vouchers.length), icon: <FileText size={18} /> },
+      { label: "Created / Approved", value: `${vouchers.filter((v) => v.status === "CREATED").length} / ${approved.length}`, icon: <Check size={18} /> },
+      { label: "Cash Balance", value: `Rs. ${fmt(balanceOf(CASH))}`, icon: <Wallet size={18} /> },
+      { label: "Bank Balance", value: `Rs. ${fmt(bankBalance)}`, icon: <Landmark size={18} /> },
+      { label: "Receipts (range)", value: `Rs. ${fmt(receipts)}`, icon: <Plus size={18} /> },
+      { label: "Payments (range)", value: `Rs. ${fmt(payments)}`, icon: <Undo2 size={18} /> },
     ];
     return (
       <div className="space-y-5">
-        <div className="flex items-center gap-3">
-          <h2 className="text-xl font-extrabold text-gray-900">Dashboard Overview</h2>
-          <span className="rounded-md bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-500">Live data</span>
-          <button className="btn btn-ghost btn-sm ml-auto" onClick={loadData}><RefreshCw size={14} /> Refresh</button>
-        </div>
-        <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-5">
+        <div className="kpi-grid grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
           {kpis.map((k) => (
-            <div key={k.label} className="rounded-xl px-3 py-2 text-white shadow" style={{ background: settings.cardScheme === "Custom" ? (settings.cardSolid ? settings.cardColors[kpis.indexOf(k)] : `linear-gradient(135deg, ${settings.cardColors[kpis.indexOf(k)]}, ${settings.cardColors[kpis.indexOf(k)]}cc)`) : (CARD_SCHEMES[settings.cardScheme] || CARD_SCHEMES.Current)[kpis.indexOf(k)], fontFamily: "Calibri, Arial, sans-serif", color: settings.cardScheme === "Pastel" ? "#111827" : settings.cardText }}>
-              <div className="text-[14px] font-bold">{k.label}</div>
-              <div className="break-words text-center text-[20px] font-bold leading-tight">{k.value}</div>
+            <div key={k.label} className="card kpi p-4 pt-5">
+              <div className="flex items-center gap-2 text-[var(--primary)]">{k.icon}
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--muted)]">{k.label}</span></div>
+              <div className="mono mt-2 text-[clamp(15px,2.4vw,20px)] font-bold break-words">{k.value}</div>
             </div>
           ))}
         </div>
@@ -685,50 +478,40 @@ export default function App() {
       const lines = vType === "JV" ? v.lines
         : (vType === "CRV" || vType === "BRV") ? v.lines.filter((l) => l.credit > 0)
         : v.lines.filter((l) => l.debit > 0);
-      return lines.map((l) => acct(l.account)?.name || l.account).join(", ");
+      return lines.map((l) => acctLabel(l.account)).join(", ");
     };
     const allChecked = filtered.length > 0 && filtered.every((v) => selected.includes(v.key));
     return (
       <div className="space-y-4">
-        <div>
-          <p className="mb-2 text-[15px] text-gray-600">Manage your Companies,Branches and Departments</p>
-          <div className="pillbar grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5" role="tablist" aria-label="Voucher types">
-            {VTYPES.map((t) => (
-              <button key={t} role="tab" aria-selected={vType === t}
-                className={vType === t ? "pilltab pilltab-active" : "pilltab pilltab-blue"}
-                onClick={() => { setVType(t); setSelected([]); }}>
-                <CreditCard size={16} /> {TYPE_LABEL[t]}
-              </button>
-            ))}
-          </div>
+        <div className="flex flex-wrap gap-2" role="tablist" aria-label="Voucher types">
+          {VTYPES.map((t) => (
+            <button key={t} role="tab" aria-selected={vType === t}
+              className="subtab"
+              style={vType === t
+                ? { background: "var(--primary)", color: "#fff", borderColor: "var(--primary)" }
+                : { background: "var(--surface)", borderColor: "var(--line)" }}
+              onClick={() => { setVType(t); setSelected([]); }}>
+              {TYPE_LABEL[t]} ({t})
+            </button>
+          ))}
         </div>
 
-        <section className="card p-5">
-          <div className="mb-4 flex flex-wrap items-center gap-3">
-            <h2 className="text-[26px] font-bold text-gray-900">{TYPE_LABEL[vType]} Vouchers</h2>
-            <div className="ml-auto flex flex-wrap items-center gap-2">
-              <select id="status-filter" aria-label="Status" className="inp w-44" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-                <option>All Status</option><option>Created</option><option>Approved</option>
-              </select>
-              {filtered.some((v) => selected.includes(v.key) && v.status === "CREATED") && (
-                <button className="btn text-white" style={{ background: "#16a34a" }} disabled={busy} onClick={bulkApprove}>
-                  Approve ({filtered.filter((v) => selected.includes(v.key) && v.status === "CREATED").length})
-                </button>
-              )}
-              {filtered.some((v) => selected.includes(v.key) && v.status === "APPROVED") && (
-                <button className="btn text-white" style={{ background: "#7c3aed" }} disabled={busy} onClick={bulkUnapprove}>
-                  UnApprove ({filtered.filter((v) => selected.includes(v.key) && v.status === "APPROVED").length})
-                </button>
-              )}
-              <button className="btn text-white" style={{ background: "linear-gradient(135deg,#34d399,#059669 60%,#0d9488)", boxShadow: "0 12px 26px -10px rgba(5,150,105,.85)" }} onClick={openCreate}><Plus size={16} /> New Entry</button>
-            </div>
-          </div>
-          <div className="relative mb-4">
-            <Search size={16} className="absolute left-3 top-3 text-gray-400" />
-            <input id="voucher-search" className="inp pl-9" placeholder="Search journal entries..."
-              value={search} onChange={(e) => setSearch(e.target.value)} />
-          </div>
+        <section className="card p-4">
           <div className="flex flex-wrap items-end gap-3">
+            <div>
+              <label className="lbl" htmlFor="status-filter">Status</label>
+              <select id="status-filter" className="inp" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+                <option>All Status</option><option>CREATED</option><option>APPROVED</option>
+              </select>
+            </div>
+            <div className="min-w-[180px] flex-1">
+              <label className="lbl" htmlFor="voucher-search">Search</label>
+              <div className="relative">
+                <Search size={16} className="absolute left-2.5 top-2.5 text-[var(--muted)]" />
+                <input id="voucher-search" className="inp pl-8" placeholder="Voucher no, branch, account, description…"
+                  value={search} onChange={(e) => setSearch(e.target.value)} />
+              </div>
+            </div>
             <div>
               <label className="lbl" htmlFor="f-from">From *</label>
               <input id="f-from" type="date" className="inp" value={fFrom} onChange={(e) => setFFrom(e.target.value)} />
@@ -737,8 +520,17 @@ export default function App() {
               <label className="lbl" htmlFor="f-to">To *</label>
               <input id="f-to" type="date" className="inp" value={fTo} onChange={(e) => setFTo(e.target.value)} />
             </div>
-            <button className="btn btn-primary" onClick={() => { setAFrom(fFrom); setATo(fTo); showToast("Date filter applied."); }}>Apply Filter</button>
+            <button className="btn btn-ghost" onClick={() => { setAFrom(fFrom); setATo(fTo); showToast("Date filter applied."); }}>Apply Filter</button>
             <button className="btn btn-ghost" onClick={() => { setFFrom(""); setFTo(""); setAFrom(""); setATo(""); showToast("Dates cleared."); }}>Clear Dates</button>
+            <div className="ml-auto flex flex-wrap gap-2">
+              {selected.length > 0 && (
+                <button className="btn btn-ghost" disabled={busy} onClick={bulkApprove}>
+                  <Check size={16} /> Approve selected ({selected.length})
+                </button>
+              )}
+              <button className="btn btn-ghost" onClick={exportCsv}><Download size={16} /> Export CSV</button>
+              <button className="btn btn-primary" onClick={openCreate}><Plus size={16} /> New Entry</button>
+            </div>
           </div>
         </section>
 
@@ -747,7 +539,7 @@ export default function App() {
             <thead><tr>
               <th className="th"><input type="checkbox" aria-label="Select all vouchers" checked={allChecked}
                 onChange={(e) => setSelected(e.target.checked ? filtered.map((v) => v.key) : [])} /></th>
-              <th className="th">Date</th><th className="th">Voucher No</th>
+              <th className="th">Date</th><th className="th">Voucher No</th><th className="th">Branch Name</th>
               <th className="th">Status</th><th className="th">{accountCol}</th><th className="th">Description</th>
               <th className="th num">Total Amount</th><th className="th">Actions</th>
             </tr></thead>
@@ -757,11 +549,12 @@ export default function App() {
                   <td className="td"><input type="checkbox" aria-label={`Select ${v.no}`}
                     checked={selected.includes(v.key)}
                     onChange={(e) => setSelected(e.target.checked ? [...selected, v.key] : selected.filter((k) => k !== v.key))} /></td>
-                  <td className="td mono whitespace-nowrap">{fmtDate(v.date)}</td>
+                  <td className="td mono whitespace-nowrap">{v.date}</td>
                   <td className="td mono font-semibold whitespace-nowrap">{v.no}
                     {v.reversalOf && <div className="text-[11px] font-normal text-[var(--muted)]">reverses {v.reversalOf}</div>}
                     {v.reversedBy && <div className="text-[11px] font-normal text-[var(--muted)]">reversed by {v.reversedBy}</div>}
                   </td>
+                  <td className="td whitespace-nowrap">{v.branch}</td>
                   <td className="td">{badge(v.status)}</td>
                   <td className="td [overflow-wrap:anywhere]">{accountNames(v)}</td>
                   <td className="td [overflow-wrap:anywhere]">{v.description}</td>
@@ -769,20 +562,23 @@ export default function App() {
                   <td className="td">
                     <div className="flex flex-wrap gap-1">
                       {v.status === "CREATED" && (
-                        <button className="btn btn-ghost btn-sm" onClick={() => openEdit(v)}><Pencil size={15} /></button>
+                        <button className="btn btn-ghost btn-sm" onClick={() => openEdit(v)}><Pencil size={13} /> Edit</button>
                       )}
-                      <button className="btn btn-sm text-white" style={{ background: "#334155" }} title="View" onClick={() => setModal({ mode: "view", type: v.type, voucher: v })}><Eye size={15} /></button>
-                      <button className="btn btn-sm text-white" style={{ background: "#2563eb" }} title="Print" onClick={() => printVoucher(v)}><Printer size={15} /></button>
-                      
+                      <button className="btn btn-ghost btn-sm" onClick={() => setModal({ mode: "view", type: v.type, voucher: v })}><Eye size={13} /> View</button>
+                      <button className="btn btn-ghost btn-sm" onClick={() => setModal({ mode: "print", type: v.type, voucher: v })}><Printer size={13} /> Print/Export</button>
+                      {v.status === "CREATED" && (
+                        <button className="btn btn-sm" style={{ background: "var(--green-bg)", color: "var(--green-ink)" }}
+                          onClick={() => setConfirm({ kind: "approve", voucher: v })}><Check size={13} /> Approve</button>
+                      )}
                       {v.status === "APPROVED" && !v.reversedBy && !v.reversalOf && (
-                        <button className="btn btn-ghost btn-sm" onClick={() => setConfirm({ kind: "reverse", voucher: v })}><Undo2 size={15} /></button>
+                        <button className="btn btn-ghost btn-sm" onClick={() => setConfirm({ kind: "reverse", voucher: v })}><Undo2 size={13} /> Reverse</button>
                       )}
                     </div>
                   </td>
                 </tr>
               ))}
               {filtered.length === 0 && (
-                <tr className="rowline"><td className="td py-8 text-center text-[var(--muted)]" colSpan={8}>
+                <tr className="rowline"><td className="td py-8 text-center text-[var(--muted)]" colSpan={9}>
                   {vouchers.length === 0
                     ? "No vouchers yet — click + New Entry to enter your first voucher."
                     : `No ${TYPE_LABEL[vType]} vouchers match the current filters.`}
@@ -791,7 +587,7 @@ export default function App() {
             </tbody>
             {filtered.length > 0 && (
               <tfoot><tr style={{ borderTop: "2px solid var(--line)", background: "var(--surface2)" }}>
-                <td className="td font-bold" colSpan={6}>Total Amount:</td>
+                <td className="td font-bold" colSpan={7}>Total Amount</td>
                 <td className="td mono num font-bold">{fmt(filtered.reduce((s, v) => s + totalOf(v), 0))}</td>
                 <td className="td" />
               </tr></tfoot>
@@ -819,7 +615,7 @@ export default function App() {
           <div className="min-w-[240px] flex-1">
             <label className="lbl" htmlFor="ledger-account">Account</label>
             <select id="ledger-account" className="inp" value={ledgerAccount} onChange={(e) => setLedgerAccount(e.target.value)}>
-              {accounts.filter((a) => !a.isHead && a.active !== false).map((a) => <option key={a.code} value={a.code}>{a.code} — {a.name} ({a.type})</option>)}
+              {ACCOUNTS.map((a) => <option key={a.code} value={a.code}>{a.code} — {a.name} ({a.type})</option>)}
             </select>
           </div>
           <div><label className="lbl" htmlFor="ledger-from">From</label>
@@ -859,48 +655,6 @@ export default function App() {
           </table>
         </section>
       </div>
-    );
-  }
-
-  function renderChartOfAccounts() {
-    const isAdmin = currentUser?.role === "Admin";
-    const q = coaSearch.trim().toLowerCase();
-    const depth = (a: Account): number => { let d = 0, cur = a; const seen = new Set<string>(); while (cur.parent && !seen.has(cur.parent)) { seen.add(cur.parent); const par = acct(cur.parent); if (!par) break; d++; cur = par; } return d; };
-    const ordered: Account[] = [];
-    const walk = (parent?: string) => { accounts.filter((a) => (a.parent || undefined) === parent).sort((x, y) => x.code.localeCompare(y.code)).forEach((a) => { ordered.push(a); walk(a.code); }); };
-    walk(undefined);
-    accounts.forEach((a) => { if (!ordered.includes(a)) ordered.push(a); });
-    const shown = ordered.filter((a) => !q || `${a.code} ${a.name} ${a.type}`.toLowerCase().includes(q));
-    return (
-      <section className="card p-5">
-        <div className="mb-4 flex flex-wrap items-center gap-3">
-          <div><h2 className="text-[26px] font-bold text-gray-900">Chart of Accounts</h2>
-          <p className="text-sm text-gray-500">{isAdmin ? "Admin can add heads/sub-accounts, edit, rename, change code (if unused), move under another head, delete." : "View only. Only Admin can change accounts."}</p></div>
-          {isAdmin && <button className="btn ml-auto text-white" style={{ background: "linear-gradient(135deg,#34d399,#059669 60%,#0d9488)" }}
-            onClick={() => setAcctForm({ code: "", name: "", type: "Expense", parent: "", isHead: false, isBank: false })}>+ New Account</button>}
-        </div>
-        <input className="inp mb-4" placeholder="Search code, account name, type..." value={coaSearch} onChange={(e) => setCoaSearch(e.target.value)} />
-        <div className="overflow-x-auto"><table className="w-full min-w-[820px]">
-          <thead><tr><th className="th">Code</th><th className="th">Account Name</th><th className="th">Type</th><th className="th">Under Head / Sub-Head</th><th className="th num">Balance</th><th className="th">Status</th>{isAdmin && <th className="th">Actions</th>}</tr></thead>
-          <tbody>{shown.map((a) => (
-            <tr key={a.code} className="rowline" style={a.active === false ? { opacity: 0.45 } : undefined}>
-              <td className="td mono whitespace-nowrap">{a.code}</td>
-              <td className="td" style={{ paddingLeft: 12 + depth(a) * 26 }}><span className={a.isHead ? "font-extrabold" : "font-medium"}>{depth(a) > 0 ? "↳ " : ""}{a.name}</span>{a.isHead && <span className="ml-2 rounded bg-indigo-100 px-1.5 py-0.5 text-[11px] font-bold text-indigo-700">HEAD</span>}{a.isBank && <span className="ml-2 rounded bg-sky-100 px-1.5 py-0.5 text-[11px] font-bold text-sky-700">BANK</span>}{a.isCash && <span className="ml-2 rounded bg-emerald-100 px-1.5 py-0.5 text-[11px] font-bold text-emerald-700">CASH</span>}</td>
-              <td className="td">{a.type}</td>
-              <td className="td">{a.parent ? acctLabel(a.parent) : "—"}</td>
-              <td className="td mono num">{a.isHead ? "—" : fmt(balanceOf(a.code))}</td>
-              <td className="td">{a.active === false ? "Deleted" : "Active"}</td>
-              {isAdmin && <td className="td"><div className="flex flex-wrap gap-1">
-                <button className="btn btn-ghost btn-sm" onClick={() => setAcctForm({ original: a.code, code: a.code, name: a.name, type: a.type, parent: a.parent || "", isHead: !!a.isHead, isBank: !!a.isBank })}>Edit</button>
-                <button className="btn btn-ghost btn-sm" onClick={() => setAcctForm({ code: "", name: "", type: a.type, parent: a.code, isHead: false, isBank: false })}>+ Sub</button>
-                {a.active === false
-                  ? <button className="btn btn-ghost btn-sm" onClick={() => reactivateAccount(a)}>Reactivate</button>
-                  : <button className="btn btn-ghost btn-sm" style={{ color: "#dc2626" }} onClick={() => deleteAccount(a)}>Delete</button>}
-              </div></td>}
-            </tr>))}
-            {shown.length === 0 && <tr className="rowline"><td className="td py-8 text-center text-[var(--muted)]" colSpan={7}>No accounts match search.</td></tr>}
-          </tbody></table></div>
-      </section>
     );
   }
 
@@ -1004,49 +758,6 @@ export default function App() {
     );
   }
 
-  function renderUiSettings() {
-    const set = (patch: Partial<UiSettings>) => setSettings({ ...settings, ...patch });
-    return (
-      <div className="space-y-5">
-        <section className="card p-5">
-          <h2 className="text-lg font-bold">User Interface Settings</h2>
-          <p className="mb-4 text-sm text-[var(--muted)]">Admin only. Saved in database, applies for all users.</p>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <div><label className="lbl">ERP First Name</label><input className="inp" value={settings.erpName} onChange={(e) => set({ erpName: e.target.value })} placeholder="HashBooks" /></div>
-            <div><label className="lbl">ERP Suffix</label><input className="inp" value={settings.erpSuffix} onChange={(e) => set({ erpSuffix: e.target.value })} placeholder="ERP Sys" /></div>
-            <div><label className="lbl">Navigation Position</label>
-              <select className="inp" value={settings.navPos} onChange={(e) => set({ navPos: e.target.value })}><option value="top">Top Panel</option><option value="side">Side Panel</option></select></div>
-            <div><label className="lbl">Company Name (print)</label><input className="inp" value={settings.company} onChange={(e) => set({ company: e.target.value })} /></div>
-            <div><label className="lbl">Company Address (print)</label><input className="inp" value={settings.address} onChange={(e) => set({ address: e.target.value })} /></div>
-            <div><label className="lbl">Company Phone (print)</label><input className="inp" value={settings.phone} onChange={(e) => set({ phone: e.target.value })} /></div>
-            <div><label className="lbl">Theme Color</label>
-              <select className="inp" value={settings.theme} onChange={(e) => set({ theme: e.target.value })}>{Object.keys(THEMES).map((t) => <option key={t}>{t}</option>)}</select></div>
-            <div><label className="lbl">Font</label>
-              <select className="inp" value={settings.font} onChange={(e) => set({ font: e.target.value })}>{["Calibri", "Arial", "Verdana", "Tahoma"].map((t) => <option key={t}>{t}</option>)}</select></div>
-            <div><label className="lbl">Cards Color Scheme</label>
-              <select className="inp" value={settings.cardScheme} onChange={(e) => set({ cardScheme: e.target.value })}>{[...Object.keys(CARD_SCHEMES), "Custom"].map((t) => <option key={t}>{t}</option>)}</select></div>
-          </div>
-          {settings.cardScheme === "Custom" && (
-            <div className="mt-4 flex flex-wrap items-end gap-4">
-              {["Cash", "Bank", "Receipts", "Payments", "Total Vouchers"].map((label, idx) => (
-                <label key={label} className="text-sm font-medium">{label}<br />
-                  <input type="color" className="h-10 w-16 cursor-pointer" value={settings.cardColors[idx]}
-                    onChange={(e) => { const c = [...settings.cardColors]; c[idx] = e.target.value; set({ cardColors: c }); }} /></label>
-              ))}
-              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={settings.cardSolid} onChange={(e) => set({ cardSolid: e.target.checked })} /> Solid (no gradient)</label>
-              <div><label className="lbl">Card Text</label>
-                <select className="inp" value={settings.cardText} onChange={(e) => set({ cardText: e.target.value })}><option value="white">White</option><option value="black">Black</option></select></div>
-            </div>
-          )}
-          <div className="mt-4 flex gap-2">
-            <button className="btn btn-primary" onClick={() => saveSettings(settings)}>Save UI Settings</button>
-            <button className="btn btn-ghost" onClick={() => { setSettings(DEFAULT_SETTINGS); }}>Reset to Default</button>
-          </div>
-        </section>
-      </div>
-    );
-  }
-
   function renderSecurity() {
     const matrix: [string, boolean, boolean, boolean][] = [
       ["Create / edit vouchers", true, true, false],
@@ -1064,19 +775,14 @@ export default function App() {
         <section className="card overflow-x-auto">
           <h2 className="p-4 pb-2 font-bold">Users</h2>
           <table className="w-full min-w-[560px]">
-            <thead><tr><th className="th">Name</th><th className="th">Username</th><th className="th">Role</th><th className="th">Branch</th><th className="th">Status</th><th className="th">Actions</th></tr></thead>
+            <thead><tr><th className="th">Name</th><th className="th">Role</th><th className="th">Branch</th><th className="th">Status</th></tr></thead>
             <tbody>
               {users.map((u) => (
                 <tr key={u.key} className="rowline">
                   <td className="td font-semibold [overflow-wrap:anywhere]">{u.name}</td>
-                  <td className="td mono">{u.username}{u.mustChangePassword ? <span className="ml-2 rounded-full px-2 py-0.5 text-[10px] font-bold" style={{ background: "var(--amber-bg)", color: "var(--amber-ink)" }}>MUST CHANGE PW</span> : null}</td>
                   <td className="td">{u.role}</td><td className="td">{u.branch}</td>
                   <td className="td"><span className="inline-block rounded-full px-2 py-0.5 text-[11px] font-bold"
-                    style={u.status === "Active" ? { background: "var(--green-bg)", color: "var(--green-ink)" } : { background: "var(--amber-bg)", color: "var(--amber-ink)" }}>{u.status}</span></td>
-                  <td className="td"><div className="flex flex-wrap gap-1">
-                    <button className="btn btn-ghost btn-sm" onClick={() => adminResetPassword(u)}>Change Password</button>
-                    {u.key !== "master-u1" && <button className="btn btn-ghost btn-sm" onClick={() => toggleUserStatus(u)}>{u.status === "Active" ? "Deactivate" : "Activate"}</button>}
-                  </div></td>
+                    style={{ background: "var(--green-bg)", color: "var(--green-ink)" }}>{u.status}</span></td>
                 </tr>
               ))}
             </tbody>
@@ -1086,16 +792,6 @@ export default function App() {
               <label className="lbl" htmlFor="new-user-name">New user name</label>
               <input id="new-user-name" className="inp" value={newUser.name}
                 onChange={(e) => setNewUser({ ...newUser, name: e.target.value })} placeholder="Full name" />
-            </div>
-            <div className="min-w-[150px]">
-              <label className="lbl" htmlFor="new-user-username">Username</label>
-              <input id="new-user-username" className="inp" value={newUser.username} autoComplete="off"
-                onChange={(e) => setNewUser({ ...newUser, username: e.target.value })} placeholder="e.g. ali" />
-            </div>
-            <div className="min-w-[150px]">
-              <label className="lbl" htmlFor="new-user-password">Temporary password</label>
-              <input id="new-user-password" type="password" className="inp" value={newUser.password} autoComplete="new-password"
-                onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} placeholder="Temporary, min 6 chars" />
             </div>
             <div>
               <label className="lbl" htmlFor="new-user-role">Role</label>
@@ -1111,22 +807,9 @@ export default function App() {
                 {BRANCHES.map((b) => <option key={b}>{b}</option>)}
               </select>
             </div>
-            <button className="btn btn-primary" disabled={!newUser.name.trim() || !newUser.username.trim() || newUser.password.length < 6 || busy} onClick={addUser}>
+            <button className="btn btn-primary" disabled={!newUser.name.trim() || busy} onClick={addUser}>
               <Plus size={16} /> Add User
             </button>
-          </div>
-        </section>
-
-        <section className="card p-4">
-          <h2 className="pb-2 font-bold">Change my password ({currentUser?.name})</h2>
-          <div className="flex flex-wrap items-end gap-3">
-            <div className="min-w-[170px] flex-1"><label className="lbl">Current password</label>
-              <input type="password" className="inp" value={pwForm.current} autoComplete="current-password" onChange={(e) => setPwForm({ ...pwForm, current: e.target.value })} /></div>
-            <div className="min-w-[170px] flex-1"><label className="lbl">New password</label>
-              <input type="password" className="inp" value={pwForm.next} autoComplete="new-password" onChange={(e) => setPwForm({ ...pwForm, next: e.target.value })} placeholder="Min 6 characters" /></div>
-            <div className="min-w-[170px] flex-1"><label className="lbl">Confirm new password</label>
-              <input type="password" className="inp" value={pwForm.confirm} autoComplete="new-password" onChange={(e) => setPwForm({ ...pwForm, confirm: e.target.value })} /></div>
-            <button className="btn btn-primary" onClick={changeMyPassword}>Change Password</button>
           </div>
         </section>
 
@@ -1173,7 +856,7 @@ export default function App() {
     const type = modal.type;
     const isReceipt = type === "CRV" || type === "BRV";
     const entrySide = isReceipt ? "Credit" : "Debit";
-    const entryAccounts = accounts.filter((a) => !a.isHead && a.active !== false && a.code !== lockedAccount(type));
+    const entryAccounts = ACCOUNTS.filter((a) => a.code !== lockedAccount(type));
     const setEntry = (i: number, patch: Partial<Entry>) =>
       setForm((f) => ({ ...f, entries: f.entries.map((e, j) => (j === i ? { ...e, ...patch } : e)) }));
     const setJv = (i: number, patch: Partial<JvLine>) =>
@@ -1278,7 +961,7 @@ export default function App() {
                     <div key={i} className="grid grid-cols-2 gap-2 sm:grid-cols-[1.4fr_1fr_120px_120px_auto]">
                       <select aria-label={`Account ${i + 1}`} className="inp col-span-2 sm:col-span-1" value={l.account}
                         onChange={(ev) => setJv(i, { account: ev.target.value })}>
-                        {accounts.filter((a) => !a.isHead && a.active !== false).map((a) => <option key={a.code} value={a.code}>{a.code} — {a.name}</option>)}
+                        {ACCOUNTS.map((a) => <option key={a.code} value={a.code}>{a.code} — {a.name}</option>)}
                       </select>
                       <input aria-label="Line description" className="inp col-span-2 sm:col-span-1" placeholder="Description"
                         value={l.narration} onChange={(ev) => setJv(i, { narration: ev.target.value })} />
@@ -1403,26 +1086,30 @@ export default function App() {
     );
   }
 
-  function printVoucher(v: Voucher) {
-    setPrintCopies(2); setModal({ mode: "print", type: v.type, voucher: v });
-    window.setTimeout(() => { window.print(); }, 350);
-    window.onafterprint = () => { setModal(null); window.onafterprint = null; };
-  }
   function printCopy(v: Voucher, label: string) {
     return (
       <div key={label} className="print-copy border p-5" style={{ borderColor: "var(--line)" }}>
-        <div className="border-b pb-2 text-center" style={{ borderColor: "var(--line)" }}>
-          <div className="text-xl font-extrabold uppercase tracking-wide">{settings.company}</div>
-          <div className="text-xs text-[var(--muted)]">{settings.address} · Phone: {settings.phone}</div>
-          <div className="mt-1 text-base font-bold uppercase underline">{TYPE_LABEL[v.type]} Voucher</div>
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b pb-3" style={{ borderColor: "var(--line)" }}>
+          <div>
+            <div className="text-lg font-extrabold tracking-tight text-[var(--primary-dark)]">HashBooks ERP Sys</div>
+            <div className="font-semibold">Hash Feed Mills (Pvt) Ltd</div>
+            <div className="text-xs text-[var(--muted)]">Industrial Estate, Kasur, Punjab · Phone: 049-2760000 · accounts@hashfeedmills.example</div>
+          </div>
+          <div className="text-right">
+            <div className="inline-block rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider"
+              style={{ background: "var(--surface2)" }}>{label}</div>
+            <div className="mt-1 text-base font-bold">{TYPE_LABEL[v.type]} Voucher</div>
+          </div>
         </div>
-        <div className="py-2 text-sm">
-          <div>Date: <span className="mono">{fmtDate(v.date)}</span></div>
-          <div>Voucher No: <span className="mono font-bold">{v.no}</span></div>
-          <div>Branch: {v.branch}</div>
-          <div>Status: {v.status}</div>
-          {v.chequeRef && <div>Cheque / Instrument Ref: {v.chequeRef}</div>}
-          {v.clearingDate && <div>Clearing Date: <span className="mono">{fmtDate(v.clearingDate)}</span></div>}
+        <div className="grid grid-cols-2 gap-2 py-3 text-sm sm:grid-cols-4">
+          <div><span className="lbl">Date</span><span className="mono">{v.date}</span></div>
+          <div><span className="lbl">Branch</span>{v.branch}</div>
+          <div><span className="lbl">Voucher No</span><span className="mono font-bold">{v.no}</span></div>
+          <div><span className="lbl">Status</span>{v.status}</div>
+          <div className="col-span-2"><span className="lbl">Description</span>
+            <span className="[overflow-wrap:anywhere]">{v.description}</span></div>
+          {v.chequeRef && <div><span className="lbl">Cheque / Instrument Ref</span>{v.chequeRef}</div>}
+          {v.clearingDate && <div><span className="lbl">Clearing Date</span><span className="mono">{v.clearingDate}</span></div>}
         </div>
         <div className="overflow-x-auto">{voucherLinesTable(v)}</div>
         <p className="mt-3 text-sm"><strong>Amount in Words:</strong> {amountInWords(totalOf(v))}</p>
@@ -1434,7 +1121,7 @@ export default function App() {
           <div><div className="border-t pt-1" style={{ borderColor: "var(--ink)" }}>Received By</div></div>
         </div>
         <p className="mt-5 text-[11px] text-[var(--muted)]">
-          **This is a system generated voucher and does not require a signature or stamp.**<br />Printed on: {new Date().toLocaleString()} ({label})
+          Printed {new Date().toLocaleString()} · Computer-generated voucher from HashBooks ERP Sys; valid without a stamp. Please verify the amount in words before signing.
         </p>
       </div>
     );
@@ -1447,9 +1134,22 @@ export default function App() {
       <div className={`${overlayCls} print-overlay`} role="dialog" aria-modal="true">
         <div className="flex min-h-full items-start justify-center">
           <div className="print-sheet card w-full max-w-3xl bg-white p-4 sm:p-5">
+            <div className="no-print mb-4 flex flex-wrap items-center gap-2">
+              <h2 className="mr-auto font-bold">Print — {v.no}</h2>
+              <button className="subtab" style={printCopies === 1
+                ? { background: "var(--primary)", color: "#fff", borderColor: "var(--primary)" }
+                : { borderColor: "var(--line)" }} onClick={() => setPrintCopies(1)}>Single copy</button>
+              <button className="subtab" style={printCopies === 2
+                ? { background: "var(--primary)", color: "#fff", borderColor: "var(--primary)" }
+                : { borderColor: "var(--line)" }} onClick={() => setPrintCopies(2)}>2-up copies</button>
+              <button className="btn btn-ghost btn-sm" aria-label="Close print view" onClick={() => setModal(null)}><X size={16} /></button>
+            </div>
+            <p className="no-print mb-3 text-sm text-[var(--muted)]">
+              Use your browser&apos;s print command to print or save this voucher; app chrome is hidden automatically.
+            </p>
             <div className="space-y-4">
-              {printCopy(v, "Copy 1 of 2")}
-              {printCopies === 2 && printCopy(v, "Copy 2 of 2")}
+              {printCopy(v, "Office Copy")}
+              {printCopies === 2 && printCopy(v, "Recipient Copy")}
             </div>
           </div>
         </div>
@@ -1459,137 +1159,85 @@ export default function App() {
 
   /* ---------------- shell ---------------- */
   return (
-    <div data-safe-area-inset-root="true" className="shell min-h-screen overflow-x-clip" data-theme={settings.theme}
-      style={{ boxSizing: "border-box", paddingTop: "var(--safe-area-inset-top)", background: "var(--bg)", fontFamily: `${settings.font}, Arial, sans-serif`, ["--primary" as any]: THEMES[settings.theme]?.[0] || "#2563eb", ["--primary-dark" as any]: THEMES[settings.theme]?.[1] || "#1e3a8a" }}>
+    <div data-safe-area-inset-root="true" className="shell min-h-screen overflow-x-clip"
+      style={{ boxSizing: "border-box", paddingTop: "var(--safe-area-inset-top)", background: "var(--bg)" }}>
       <header data-safe-area-sticky-top className="sticky z-30 border-b"
         style={{ top: "var(--safe-area-inset-top)", background: "var(--primary-dark)", borderColor: "var(--primary-dark)" }}>
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-gray-900">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-white">
           <div className="flex items-center gap-2">
-            <BookOpen size={28} />
-            <span className="text-2xl font-extrabold tracking-tight">{settings.erpName} <span style={{ background: "linear-gradient(90deg,#4f46e5,#9333ea,#0891b2)", WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent" }}>{settings.erpSuffix}</span></span>
+            <BookOpen size={22} />
+            <span className="text-lg font-extrabold tracking-tight">HashBooks <span style={{ color: "var(--accent)" }}>ERP Sys</span></span>
           </div>
-          {currentUser && !currentUser.mustChangePassword && (
           <div className="flex flex-wrap items-center gap-2 text-sm">
+            <label className="flex items-center gap-1.5">From
+              <input type="date" aria-label="Global from date" className="rounded-md px-2 py-1 text-sm text-black"
+                value={gFrom} onChange={(e) => setGFrom(e.target.value)} /></label>
+            <label className="flex items-center gap-1.5">To
+              <input type="date" aria-label="Global to date" className="rounded-md px-2 py-1 text-sm text-black"
+                value={gTo} onChange={(e) => setGTo(e.target.value)} /></label>
             <button className="btn btn-sm bg-white/15 text-white hover:bg-white/25"
-              onClick={async () => { setLoading(true); await loadData(); showToast(offline ? "Backend unavailable." : "Data refreshed."); }}>
+              onClick={async () => { setLoading(true); await loadData(); showToast(offline ? "Refresh attempted — records API unavailable in preview." : "Data refreshed."); }}>
               <RefreshCw size={15} className={loading ? "animate-spin" : ""} /> Refresh
             </button>
           </div>
-          )}
-          {currentUser && (
           <div className="ml-auto flex items-center gap-3">
             <span className="flex items-center gap-2 text-sm font-semibold">
               <span className="flex h-8 w-8 items-center justify-center rounded-full font-bold"
-                style={{ background: "#93c5fd", color: "#04211d" }}>{(currentUser?.name || "U").charAt(0).toUpperCase()}</span>
-              {currentUser?.name} <span className="hidden font-normal text-gray-500 sm:inline">({currentUser?.role})</span>
+                style={{ background: "var(--accent)", color: "#04211d" }}>Z</span>
+              Zunair <span className="hidden font-normal text-white/70 sm:inline">(Admin)</span>
             </span>
-            <button className="btn btn-sm bg-white/15 text-white hover:bg-white/25" onClick={doLogout}>
+            <button className="btn btn-sm bg-white/15 text-white hover:bg-white/25" onClick={() => setSignedOut(true)}>
               <LogOut size={15} /> Logout
             </button>
           </div>
-          )}
         </div>
-        {currentUser && !currentUser.mustChangePassword && settings.navPos === "top" && (
-        <nav className="mx-auto max-w-7xl px-4 pb-3" aria-label="Modules">
-          <div className="pillbar grid grid-cols-2 lg:grid-cols-4">
-            {(["Dashboard", "Accounting", "Security", "UI Settings"] as const).filter((m) => (m !== "Security" && m !== "UI Settings") || currentUser?.role === "Admin").map((m) => (
-              <button key={m}
-                className={module === m ? "pilltab pilltab-cyan" : m === "Dashboard" ? "pilltab pilltab-blue" : "pilltab"}
-                onClick={() => setModule(m)}>
-                {m === "Dashboard" ? <LayoutDashboard size={16} /> : m === "Accounting" ? <DollarSign size={16} /> : <ShieldCheck size={16} />} {m}
-              </button>
-            ))}
-          </div>
+        <nav className="mx-auto flex max-w-7xl gap-1 overflow-x-auto px-4" aria-label="Modules">
+          {(["Dashboard", "Accounting", "Security"] as const).map((m) => (
+            <button key={m} className="tab"
+              style={module === m ? { background: "var(--bg)", color: "var(--ink)" } : { color: "#d7e6e1" }}
+              onClick={() => setModule(m)}>{m}</button>
+          ))}
         </nav>
-        )}
       </header>
 
-      {currentUser && !currentUser.mustChangePassword && settings.navPos === "side" && (
-        <aside className="fixed bottom-0 left-0 top-16 z-20 hidden w-52 flex-col gap-2 p-3 md:flex" style={{ background: "var(--primary-dark)" }} aria-label="Main pages">
-          {(["Dashboard", "Accounting", "Security", "UI Settings"] as const).filter((m) => (m !== "Security" && m !== "UI Settings") || currentUser?.role === "Admin").map((m) => (
-            <button key={m} onClick={() => setModule(m)}
-              className="flex items-center gap-2 rounded-xl px-4 py-3 text-left font-bold text-white"
-              style={module === m ? { background: "linear-gradient(135deg,#06b6d4,#2563eb)" } : { background: "rgba(255,255,255,.12)" }}>
-              {m === "Dashboard" ? <LayoutDashboard size={18} /> : m === "Accounting" ? <DollarSign size={18} /> : <ShieldCheck size={18} />} {m === "Dashboard" ? "Main Dashboard" : m}
-            </button>
-          ))}
-        </aside>
-      )}
-      <main className="mx-auto max-w-7xl px-4 py-5" style={currentUser && settings.navPos === "side" ? { marginLeft: "13rem" } : undefined}>
-        {!currentUser ? (
-          <form onSubmit={doLogin} className="card mx-auto mt-10 max-w-md p-8">
-            <div className="text-center">
-              <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl text-2xl font-extrabold text-white" style={{ background: "var(--primary)" }}>{settings.erpName.charAt(0).toUpperCase()}</div>
-              <h1 className="text-2xl font-extrabold">{settings.erpName} {settings.erpSuffix}</h1>
-              <p className="mt-1 text-sm text-[var(--muted)]">Login to continue</p>
-            </div>
-            <div className="mt-6 space-y-4">
-              <div><label className="lbl" htmlFor="login-username">Username</label>
-                <input id="login-username" className="inp" autoFocus autoComplete="username" value={loginForm.username}
-                  onChange={(e) => setLoginForm({ ...loginForm, username: e.target.value })} placeholder="Enter username" /></div>
-              <div><label className="lbl" htmlFor="login-password">Password</label>
-                <input id="login-password" type="password" className="inp" autoComplete="current-password" value={loginForm.password}
-                  onChange={(e) => setLoginForm({ ...loginForm, password: e.target.value })} placeholder="Enter password" /></div>
-              {loginError && <p className="rounded-lg px-3 py-2 text-sm font-semibold" style={{ background: "#fee4e2", color: "var(--red)" }}>{loginError}</p>}
-              <button type="submit" className="btn btn-primary w-full justify-center py-2.5" disabled={loading || !loginForm.username.trim() || !loginForm.password}>
-                {loading ? "Loading…" : "Login"}
-              </button>
-            </div>
-          </form>
-        ) : currentUser.mustChangePassword ? (
-          <div className="card mx-auto mt-10 max-w-md p-8">
-            <div className="text-center">
-              <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl text-2xl font-extrabold text-white" style={{ background: "#2563eb" }}>H</div>
-              <h1 className="text-2xl font-extrabold">Change Password</h1>
-              <p className="mt-1 text-sm text-[var(--muted)]">HashBooks ERP Sys — you are logged in with a temporary password. Set a new password to continue. ERP access is blocked until this is done.</p>
-            </div>
-            <div className="mt-6 space-y-4">
-              <div><label className="lbl">Current (temporary) password</label>
-                <input type="password" className="inp" autoFocus autoComplete="current-password" value={pwForm.current} onChange={(e) => setPwForm({ ...pwForm, current: e.target.value })} /></div>
-              <div><label className="lbl">New password</label>
-                <input type="password" className="inp" autoComplete="new-password" value={pwForm.next} onChange={(e) => setPwForm({ ...pwForm, next: e.target.value })} placeholder="Min 6 characters, not the temporary one" /></div>
-              <div><label className="lbl">Confirm new password</label>
-                <input type="password" className="inp" autoComplete="new-password" value={pwForm.confirm} onChange={(e) => setPwForm({ ...pwForm, confirm: e.target.value })} /></div>
-              <button className="btn w-full justify-center py-2.5 text-white" style={{ background: "#2563eb" }} onClick={changeMyPassword}>Set New Password</button>
-              <button className="btn btn-ghost w-full justify-center" onClick={doLogout}>Logout</button>
-            </div>
+      <main className="mx-auto max-w-7xl px-4 py-5">
+        {signedOut ? (
+          <div className="card mx-auto mt-10 max-w-md p-8 text-center">
+            <h1 className="text-2xl font-extrabold">Signed out</h1>
+            <p className="mt-2 text-sm text-[var(--muted)]">You have signed out of HashBooks ERP Sys (visual control).</p>
+            <button className="btn btn-primary mt-5" onClick={() => setSignedOut(false)}>Sign back in as Zunair</button>
           </div>
         ) : (
           <>
-            <div className="mb-5">
-              <div className="flex flex-wrap items-center gap-3">
-              <h1 className="text-[clamp(26px,4vw,36px)] font-bold tracking-tight text-gray-900">{heading}</h1>
+            <div className="mb-4 flex flex-wrap items-center gap-3">
+              <h1 className="text-[clamp(20px,3.5vw,28px)] font-extrabold tracking-tight">{heading}</h1>
               {offline && !loading && (
                 <span className="rounded-full px-2.5 py-1 text-xs font-semibold"
                   style={{ background: "var(--amber-bg)", color: "var(--amber-ink)" }}>
-                  Backend connection problem — check Vercel/Neon
+                  Local test mode — data saved in this browser
                 </span>
               )}
               {loading && <span className="text-sm text-[var(--muted)]">Loading records…</span>}
-              </div>
-              {module === "Accounting" && <p className="mt-1 text-[15px] text-gray-600">Manage your complete financial lifecycle with comprehensive accounting tools</p>}
             </div>
 
             {module === "Accounting" && (
-              <div className="pillbar mb-6 grid grid-cols-2 lg:grid-cols-5" role="tablist" aria-label="Accounting sections">
-                {(["Dashboard", "Accounts Ledger", "Vouchers", "Financial Reports", "Chart of Accounts"] as const).map((t) => (
-                  <button key={t} role="tab" aria-selected={acctTab === t}
-                    className={acctTab === t ? "pilltab pilltab-active" : t === "Accounts Ledger" ? "pilltab pilltab-green" : t === "Financial Reports" ? "pilltab pilltab-amber" : "pilltab pilltab-blue"}
-                    onClick={() => setAcctTab(t)}>
-                    {t === "Dashboard" ? <LayoutDashboard size={16} /> : t === "Accounts Ledger" ? <Wallet size={16} /> : t === "Vouchers" ? <CreditCard size={16} /> : <TrendingUp size={16} />} {t}
-                  </button>
+              <div className="mb-4 flex flex-wrap gap-2" role="tablist" aria-label="Accounting sections">
+                {(["Dashboard", "Accounts Ledger", "Vouchers", "Financial Reports"] as const).map((t) => (
+                  <button key={t} role="tab" aria-selected={acctTab === t} className="subtab"
+                    style={acctTab === t
+                      ? { background: "var(--primary)", color: "#fff", borderColor: "var(--primary)" }
+                      : { background: "var(--surface)", borderColor: "var(--line)" }}
+                    onClick={() => setAcctTab(t)}>{t}</button>
                 ))}
               </div>
             )}
 
             {module === "Dashboard" && renderDashboard()}
             {module === "Security" && renderSecurity()}
-            {module === "UI Settings" && currentUser?.role === "Admin" && renderUiSettings()}
             {module === "Accounting" && acctTab === "Dashboard" && renderDashboard()}
             {module === "Accounting" && acctTab === "Vouchers" && renderVouchers()}
             {module === "Accounting" && acctTab === "Accounts Ledger" && renderLedger()}
             {module === "Accounting" && acctTab === "Financial Reports" && renderReports()}
-            {module === "Accounting" && acctTab === "Chart of Accounts" && renderChartOfAccounts()}
           </>
         )}
       </main>
@@ -1599,51 +1247,6 @@ export default function App() {
           style={{ background: "var(--ink)" }} role="status">{toast}</div>
       )}
 
-      {acctForm && (
-        <div className={overlayCls} role="dialog" aria-modal="true"><div className="flex min-h-full items-center justify-center">
-          <div className="card w-full max-w-md p-5">
-            <h2 className="text-lg font-bold">{acctForm.original ? "Edit Account" : "New Account"}</h2>
-            <div className="mt-4 space-y-3">
-              <div><label className="lbl">Account Code (empty = auto)</label><input className="inp mono" autoFocus placeholder="Leave empty to auto-generate related code" value={acctForm.code} onChange={(e) => setAcctForm({ ...acctForm, code: e.target.value })} /></div>
-              <div><label className="lbl">Account Name</label><input className="inp" placeholder="e.g. Diesel Expense" value={acctForm.name} onChange={(e) => setAcctForm({ ...acctForm, name: e.target.value })} /></div>
-              <div><label className="lbl">Under Head / Sub-Head (move)</label>
-                <select className="inp" value={acctForm.parent} onChange={(e) => setAcctForm({ ...acctForm, parent: e.target.value })}>
-                  <option value="">— Top level (no head) —</option>
-                  {accounts.filter((a) => a.active !== false && a.code !== acctForm.original).map((a) => <option key={a.code} value={a.code}>{a.code} — {a.name} ({a.type})</option>)}
-                </select></div>
-              {!acctForm.parent && <div><label className="lbl">Type</label>
-                <select className="inp" value={acctForm.type} onChange={(e) => setAcctForm({ ...acctForm, type: e.target.value })}>
-                  {["Asset", "Liability", "Equity", "Income", "Expense"].map((t) => <option key={t}>{t}</option>)}
-                </select></div>}
-              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={acctForm.isHead} onChange={(e) => setAcctForm({ ...acctForm, isHead: e.target.checked })} /> Head / Sub-Head only (no direct posting in vouchers)</label>
-              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={acctForm.isBank} onChange={(e) => setAcctForm({ ...acctForm, isBank: e.target.checked })} /> Bank account</label>
-            </div>
-            <div className="mt-5 flex justify-end gap-2">
-              <button className="btn btn-ghost" onClick={() => setAcctForm(null)}>Cancel</button>
-              <button className="btn btn-primary" onClick={saveAccount}>Save Account</button>
-            </div>
-          </div></div></div>
-      )}
-      {resetUser && (
-        <div className={overlayCls} role="dialog" aria-modal="true">
-          <div className="flex min-h-full items-center justify-center">
-            <div className="card w-full max-w-md p-5">
-              <h2 className="text-lg font-bold">Change Password</h2>
-              <p className="mt-1 text-sm text-[var(--muted)]">Set temporary password for {resetUser.name} ({resetUser.username}). User must change it on next login.</p>
-              <div className="mt-4 space-y-3">
-                <div><label className="lbl" htmlFor="reset-pw">Temporary Password</label>
-                  <input id="reset-pw" type="password" className="inp" autoFocus placeholder="Min 6 characters" value={resetPw.next} onChange={(e) => setResetPw({ ...resetPw, next: e.target.value })} /></div>
-                <div><label className="lbl" htmlFor="reset-pw2">Confirm Password</label>
-                  <input id="reset-pw2" type="password" className="inp" placeholder="Repeat password" value={resetPw.confirm} onChange={(e) => setResetPw({ ...resetPw, confirm: e.target.value })} onKeyDown={(e) => { if (e.key === "Enter") submitAdminResetPassword(); }} /></div>
-              </div>
-              <div className="mt-5 flex justify-end gap-2">
-                <button className="btn btn-ghost" onClick={() => setResetUser(null)}>Cancel</button>
-                <button className="btn btn-primary" onClick={submitAdminResetPassword}>Set Password</button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
       {confirm && (
         <div className={overlayCls} role="dialog" aria-modal="true">
           <div className="flex min-h-full items-center justify-center">
