@@ -146,7 +146,7 @@ export default function App() {
   const setAccounts = (list: Account[]) => { ACCOUNTS = list; setAccountsState(list); };
   const [acctForm, setAcctForm] = useState<null | { original?: string; code: string; name: string; type: string; parent: string; isHead: boolean; isBank: boolean }>(null);
   const [coaSearch, setCoaSearch] = useState("");
-  const [settings, setSettings] = useState<UiSettings>(DEFAULT_SETTINGS);
+  const [settings, setSettings] = useState<UiSettings>(() => { try { const c = localStorage.getItem("hb-ui-settings"); return c ? { ...DEFAULT_SETTINGS, ...JSON.parse(c) } : DEFAULT_SETTINGS; } catch { return DEFAULT_SETTINGS; } });
   const settingsRecId = useRef<string>("");
   const [users, setUsers] = useState<AppUser[]>(MASTER_USERS);
   const [audits, setAudits] = useState<Audit[]>([]);
@@ -225,7 +225,7 @@ export default function App() {
         setAccounts([...SEED_ACCOUNTS]);
       }
       const stRecs = (st.records || []) as { id: string; value: UiSettings }[];
-      if (stRecs.length) { settingsRecId.current = stRecs[stRecs.length - 1].id; setSettings({ ...DEFAULT_SETTINGS, ...stRecs[stRecs.length - 1].value }); }
+      if (stRecs.length) { settingsRecId.current = stRecs[stRecs.length - 1].id; { const loaded = { ...DEFAULT_SETTINGS, ...stRecs[stRecs.length - 1].value }; setSettings(loaded); try { localStorage.setItem("hb-ui-settings", JSON.stringify(loaded)); } catch {} } }
       const uRecs = (u.records || []) as { id: string; value: AppUser }[];
       uRecs.forEach((r) => { userRecIds.current[r.value.key] = r.id; });
       const mergedU = [...MASTER_USERS];
@@ -495,7 +495,7 @@ export default function App() {
     setAccounts(accounts.map((x) => x.code === a.code ? updated : x)); showToast(`Account ${a.code} reactivated.`);
   }
   async function saveSettings(next: UiSettings) {
-    setSettings(next);
+    setSettings(next); try { localStorage.setItem("hb-ui-settings", JSON.stringify(next)); } catch {}
     try {
       if (settingsRecId.current) await api("records.replace", { collection: "settings", id: settingsRecId.current, value: next });
       else { const rec = await api("records.create", { collection: "settings", value: next, idempotency_key: "hb-settings-main" }); settingsRecId.current = rec.id; }
