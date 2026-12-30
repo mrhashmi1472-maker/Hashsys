@@ -1458,13 +1458,6 @@ export default function App() {
   }
 
   /* ---------------- shell ---------------- */
-  if (!bootDone) {
-    return (
-      <div style={{ minHeight: "100vh", background: "#ffffff", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "Calibri, Arial, sans-serif", color: "#6b7280" }}>
-        Loading…
-      </div>
-    );
-  }
   return (
     <div data-safe-area-inset-root="true" className="shell min-h-screen overflow-x-clip" data-theme={settings.theme}
       style={{ boxSizing: "border-box", paddingTop: "var(--safe-area-inset-top)", background: "var(--bg)", fontFamily: `${settings.font}, Arial, sans-serif`, ["--primary" as any]: THEMES[settings.theme]?.[0] || "#2563eb", ["--primary-dark" as any]: THEMES[settings.theme]?.[1] || "#1e3a8a" }}>
