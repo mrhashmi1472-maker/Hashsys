@@ -1102,7 +1102,7 @@ export default function App() {
     const printReport = () => {
       const el = document.getElementById("report-print-area"); if (!el) return;
       const w = window.open("","_blank"); if (!w) return;
-      w.document.write(`<html><head><title>${reportTab}</title><style>body{font-family:Calibri,Arial,sans-serif;color:#111;padding:24px}h1{font-size:20px;margin:0;text-align:center}h2{font-size:16px;margin:4px 0;text-align:center}.sub{color:#555;margin-bottom:16px;text-align:center}table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid #ddd;padding:6px 8px;text-align:left}.num,.mono{text-align:right}button{display:none}@page{size:A4;margin:10mm}@media print{body{padding:0;font-size:10px}td,th{padding:2px 6px !important;font-size:10px}}</style></head><body><h1>Hash Feed Mills (Pvt) Ltd</h1><h2>${reportTab}</h2><div class="sub">${reportTab==="Profit & Loss"?`${gFrom} to ${gTo}`:`As of ${gTo}`}</div>${el.innerHTML}<script>window.onload=()=>window.print()<\/script></body></html>`);
+      w.document.write(`<html><head><title>${reportTab}</title><style>body{font-family:Calibri,Arial,sans-serif;color:#111;padding:24px}h1{font-size:20px;margin:0;text-align:center}h2{font-size:16px;margin:4px 0;text-align:center}.sub{color:#555;margin-bottom:16px;text-align:center}table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid #ddd;padding:6px 8px;text-align:left}.num,.mono{text-align:right}button{display:none}@page{size:A4;margin:10mm}@media print{body{padding:0;font-size:10px}td,th{padding:2px 6px !important;font-size:10px}}</style></head><body>${el.innerHTML}<script>window.onload=()=>window.print()<\/script></body></html>`);
       w.document.close();
     };
 
