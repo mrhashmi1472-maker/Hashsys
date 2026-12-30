@@ -152,6 +152,7 @@ export default function App() {
   const [audits, setAudits] = useState<Audit[]>([]);
   const [offline, setOffline] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [bootDone, setBootDone] = useState(() => { try { return !!localStorage.getItem("hb-ui-settings"); } catch { return false; } });
   const [toast, setToast] = useState("");
   const [busy, setBusy] = useState(false);
   const [currentUser, setCurrentUser] = useState<AppUser | null>(null);
@@ -247,10 +248,15 @@ export default function App() {
   useEffect(() => {
     (async () => {
       try {
+        try {
+          const st = await api("records.list", { collection: "settings", limit: 10 });
+          const recs = (st.records || []) as { id: string; value: UiSettings }[];
+          if (recs.length) { settingsRecId.current = recs[recs.length - 1].id; const loaded = { ...DEFAULT_SETTINGS, ...recs[recs.length - 1].value }; setSettings(loaded); try { localStorage.setItem("hb-ui-settings", JSON.stringify(loaded)); } catch {} }
+        } catch { /* settings need login; cache/default used after gate */ }
         const me = await api("auth.me", {});
-        if (me.user) { setCurrentUser(me.user); await loadData(); return; }
+        if (me.user) { setCurrentUser(me.user); await loadData(); }
       } catch { /* not signed in */ }
-      setLoading(false);
+      setLoading(false); setBootDone(true);
     })();
   }, []);
 
@@ -1452,6 +1458,13 @@ export default function App() {
   }
 
   /* ---------------- shell ---------------- */
+  if (!bootDone) {
+    return (
+      <div style={{ minHeight: "100vh", background: "#ffffff", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "Calibri, Arial, sans-serif", color: "#6b7280" }}>
+        Loading…
+      </div>
+    );
+  }
   return (
     <div data-safe-area-inset-root="true" className="shell min-h-screen overflow-x-clip" data-theme={settings.theme}
       style={{ boxSizing: "border-box", paddingTop: "var(--safe-area-inset-top)", background: "var(--bg)", fontFamily: `${settings.font}, Arial, sans-serif`, ["--primary" as any]: THEMES[settings.theme]?.[0] || "#2563eb", ["--primary-dark" as any]: THEMES[settings.theme]?.[1] || "#1e3a8a" }}>
