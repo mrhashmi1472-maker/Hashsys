@@ -782,6 +782,38 @@ export default function App() {
       return lines.map((l) => acct(l.account)?.name || l.account).join(", ");
     };
     const allChecked = filtered.length > 0 && filtered.every((v) => selected.includes(v.key));
+
+    const downloadPdf = () => {
+      const rows = reportRows();
+      const lines: string[] = [settings.company, reportTab, reportTab === "Profit & Loss" ? `${gFrom} to ${gTo}` : `As of ${gTo}`, "Accrual Basis", ""];
+      for (const r of rows) lines.push(r.join("    "));
+      const esc = (t: string) => t.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
+      const perPage = 48; const pages: string[][] = [];
+      for (let i = 0; i < lines.length; i += perPage) pages.push(lines.slice(i, i + perPage));
+      let pdf = "%PDF-1.4\n"; const offsets: number[] = [];
+      const addObj = (body: string) => { offsets.push(pdf.length); pdf += `${offsets.length} 0 obj\n${body}\nendobj\n`; return offsets.length; };
+      const fontId = 3 + pages.length * 2;
+      const pageIds: number[] = [];
+      // placeholder objects built in order: 1 catalog, 2 pages, then page/content pairs, font last
+      const objs: string[] = [];
+      objs[1] = "<< /Type /Catalog /Pages 2 0 R >>";
+      pages.forEach((pg, pi) => {
+        const content = "BT /F1 11 Tf 40 800 Td 14 TL " + pg.map((l, i) => `${i ? "T* " : ""}(${esc(l)}) Tj`).join(" ") + " ET";
+        objs[3 + pi * 2] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents ${4 + pi * 2} 0 R /Resources << /Font << /F1 ${fontId} 0 R >> >> >>`;
+        objs[4 + pi * 2] = `<< /Length ${content.length} >>\nstream\n${content}\nendstream`;
+        pageIds.push(3 + pi * 2);
+      });
+      objs[2] = `<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(" ")}] /Count ${pages.length} >>`;
+      objs[fontId] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>";
+      for (let i = 1; i <= fontId; i++) addObj(objs[i] || "<<>>");
+      const xref = pdf.length;
+      pdf += `xref\n0 ${fontId + 1}\n0000000000 65535 f \n` + offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("");
+      pdf += `trailer << /Size ${fontId + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([pdf], { type: "application/pdf" }));
+      a.download = `${reportTab.replace(/[^A-Za-z]+/g, "_")}_${gTo}.pdf`; a.click(); URL.revokeObjectURL(a.href);
+    };
+
     return (
       <div className="space-y-4">
         <div>
@@ -1016,37 +1048,78 @@ export default function App() {
     const totAssets = assets.reduce((s, x) => s + x.bal, 0);
     const totLE = liabs.reduce((s, x) => s - x.bal, 0) + equity.reduce((s, x) => s - x.bal, 0) + netProfitAllTime;
 
-    const section = (title: string, rows: { label: string; amt: number }[], totalLabel: string, total: number) => (
-      <div className="mb-5">
-        <h3 className="mb-2 font-bold text-[var(--primary)]">{title}</h3>
-        <table className="w-full">
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.label} className="rowline"><td className="td">{r.label}</td>
-                <td className="td mono num">{fmt(r.amt)}</td></tr>
-            ))}
-            {rows.length === 0 && <tr className="rowline"><td className="td text-[var(--muted)]">No activity.</td><td className="td" /></tr>}
-            <tr style={{ borderTop: "2px solid var(--line)", background: "var(--surface2)" }}>
-              <td className="td font-bold">{totalLabel}</td><td className="td mono num font-bold">{fmt(total)}</td></tr>
-          </tbody>
-        </table>
-      </div>
+    type QRow = { label: string; amt?: number; level: number; bold?: boolean; total?: boolean };
+    const childrenOf = (code: string) => ACCOUNTS.filter((x) => x.parent === code && x.active !== false);
+    const treeRows = (rootCode: string, amtFn: (code: string) => number, level = 0): QRow[] => {
+      const root = ACCOUNTS.find((x) => x.code === rootCode); if (!root) return [];
+      const kids = childrenOf(rootCode);
+      if (!kids.length) return [{ label: root.name, amt: amtFn(rootCode), level }];
+      const rows: QRow[] = [{ label: root.name, level, bold: true }];
+      let total = 0;
+      for (const k of kids) { const kr = treeRows(k.code, amtFn, level + 1); rows.push(...kr); }
+      total = ACCOUNTS.filter((x) => !x.isHead).reduce((t, x) => {
+        let cur: typeof x | undefined = x; let under = false;
+        while (cur) { if (cur.code === rootCode) { under = true; break; } cur = ACCOUNTS.find((y) => y.code === cur?.parent); }
+        return under ? t + amtFn(x.code) : t;
+      }, 0);
+      rows.push({ label: `Total ${root.name}`, amt: total, level, bold: true, total: true });
+      return rows;
+    };
+    const plAmt = (code: string) => { const a = ACCOUNTS.find((x) => x.code === code); return a?.type === "Income" ? -plBal(code) : plBal(code); };
+    const bsAmt = (code: string) => { const a = ACCOUNTS.find((x) => x.code === code); return a?.type === "Asset" ? balanceOf(code) : -balanceOf(code); };
+    const qbRows = (): QRow[] => {
+      if (reportTab === "Profit & Loss") {
+        const cogs = treeRows("70101-0000", plAmt, 0);
+        const cogsTotal = cogs.length ? (cogs[cogs.length - 1].amt || 0) : 0;
+        return [
+          ...treeRows("40100-0000", plAmt, 0),
+          { label: "Cost of Goods Sold", level: 0, bold: true },
+          ...cogs.slice(1),
+          { label: "Gross Profit", amt: totIncome - cogsTotal, level: 0, bold: true, total: true },
+          { label: "Expense", level: 0, bold: true },
+          ...treeRows("70200-0000", plAmt, 1),
+          { label: "Total Expense", amt: totExp - cogsTotal, level: 0, bold: true, total: true },
+          { label: "Net Income", amt: totIncome - totExp, level: 0, bold: true, total: true },
+        ];
+      }
+      const liabRows = ACCOUNTS.filter((a) => a.type === "Liability" && !a.parent).flatMap((a) => treeRows(a.code, bsAmt, 2));
+      const eqRows = ACCOUNTS.filter((a) => a.type === "Equity" && !a.parent).flatMap((a) => treeRows(a.code, bsAmt, 2));
+      const totLiab = liabs.reduce((t, x) => t - x.bal, 0);
+      const totEq = equity.reduce((t, x) => t - x.bal, 0) + netProfitAllTime;
+      return [
+        ...treeRows("50000-0000", bsAmt, 0),
+        { label: "TOTAL ASSETS", amt: totAssets, level: 0, bold: true, total: true },
+        { label: "LIABILITIES & EQUITY", level: 0, bold: true },
+        { label: "Liabilities", level: 1, bold: true },
+        { label: "Current Liabilities", level: 2, bold: true },
+        ...liabRows,
+        { label: "Total Current Liabilities", amt: totLiab, level: 2, bold: true, total: true },
+        { label: "Total Liabilities", amt: totLiab, level: 1, bold: true, total: true },
+        { label: "Equity", level: 1, bold: true },
+        ...eqRows,
+        { label: "Net Income", amt: netProfitAllTime, level: 2 },
+        { label: "Total Equity", amt: totEq, level: 1, bold: true, total: true },
+        { label: "TOTAL LIABILITIES & EQUITY", amt: totLE, level: 0, bold: true, total: true },
+      ];
+    };
+    const qbTable = (rows: QRow[]) => (
+      <table className="w-full" style={{ fontFamily: "Calibri, Arial, sans-serif" }}>
+        <thead><tr><th className="th"></th><th className="th num">{gTo}</th></tr></thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={i} style={r.total ? { borderTop: "1px solid #9ca3af" } : undefined}>
+              <td className="td" style={{ paddingLeft: 12 + r.level * 24, fontWeight: r.bold ? 700 : 400 }}>{r.label}</td>
+              <td className="td mono num" style={{ fontWeight: r.bold ? 700 : 400 }}>{r.amt === undefined ? "" : fmt(r.amt)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     );
-
-
     const reportRows = (): string[][] => {
       if (reportTab === "Trial Balance") return [["Account Code","Account Name","Type","Debit (Rs.)","Credit (Rs.)"],
         ...balances.map(({a,bal})=>[a.code,a.name,a.type,bal>0?String(bal):"",bal<0?String(-bal):""]),
         ["","","TOTALS",String(tbD),String(tbC)]];
-      if (reportTab === "Profit & Loss") return [["Account","Amount (Rs.)"],["Income",""],
-        ...income.map((x)=>[`${x.a.code} - ${x.a.name}`,String(x.amt)]),["Total Income",String(totIncome)],["Expenses",""],
-        ...expenses.map((x)=>[`${x.a.code} - ${x.a.name}`,String(x.amt)]),["Total Expenses",String(totExp)],
-        [totIncome-totExp>=0?"Net Profit":"Net Loss",String(Math.abs(totIncome-totExp))]];
-      return [["Account","Amount (Rs.)"],["Assets",""],...assets.map((x)=>[`${x.a.code} - ${x.a.name}`,String(x.bal)]),
-        ["Total Assets",String(totAssets)],["Liabilities",""],...liabs.map((x)=>[`${x.a.code} - ${x.a.name}`,String(-x.bal)]),
-        ["Total Liabilities",String(liabs.reduce((t,x)=>t-x.bal,0))],["Equity",""],
-        ...equity.map((x)=>[`${x.a.code} - ${x.a.name}`,String(-x.bal)]),["Net profit (to date)",String(netProfitAllTime)],
-        ["Total Equity incl. profit",String(equity.reduce((t,x)=>t-x.bal,0)+netProfitAllTime)],["Liabilities + Equity",String(totLE)]];
+      return [["", gTo], ...qbRows().map((r) => ["    ".repeat(r.level) + r.label, r.amt === undefined ? "" : String(r.amt)])];
     };
     const exportExcel = () => {
       const rows = reportRows();
@@ -1077,9 +1150,15 @@ export default function App() {
           </span>
           <button className="btn" onClick={printReport}><Printer size={15} /> Print</button>
           <button className="btn" onClick={exportExcel}>Excel Export</button>
-          <button className="btn btn-primary" onClick={printReport}>PDF Download</button>
+          <button className="btn btn-primary" onClick={downloadPdf}>PDF Download</button>
         </div>
         <section id="report-print-area" className="card overflow-x-auto p-4">
+          <div className="mb-3 text-center" style={{ fontFamily: "Calibri, Arial, sans-serif" }}>
+            <div className="text-lg font-bold">{settings.company}</div>
+            <div className="font-bold">{reportTab}</div>
+            <div className="text-sm">{reportTab === "Profit & Loss" ? `${gFrom} to ${gTo}` : gTo}</div>
+            <div className="text-sm text-[var(--muted)]">Accrual Basis</div>
+          </div>
           {reportTab === "Trial Balance" && (
             <table className="w-full min-w-[560px]">
               <thead><tr><th className="th">Account Code</th><th className="th">Account Name</th><th className="th">Type</th>
@@ -1101,30 +1180,7 @@ export default function App() {
               </tr></tfoot>
             </table>
           )}
-          {reportTab === "Profit & Loss" && (
-            <div className="max-w-2xl">
-              {section("Income", income.map((x) => ({ label: `${x.a.code} — ${x.a.name}`, amt: x.amt })), "Total Income", totIncome)}
-              {section("Expenses", expenses.map((x) => ({ label: `${x.a.code} — ${x.a.name}`, amt: x.amt })), "Total Expenses", totExp)}
-              <div className="flex justify-between rounded-lg p-3 font-bold"
-                style={{ background: totIncome - totExp >= 0 ? "var(--green-bg)" : "var(--amber-bg)" }}>
-                <span>{totIncome - totExp >= 0 ? "Net Profit" : "Net Loss"}</span>
-                <span className="mono">Rs. {fmt(Math.abs(totIncome - totExp))}</span>
-              </div>
-            </div>
-          )}
-          {reportTab === "Balance Sheet" && (
-            <div className="max-w-2xl">
-              {section("Assets", assets.map((x) => ({ label: `${x.a.code} — ${x.a.name}`, amt: x.bal })), "Total Assets", totAssets)}
-              {section("Liabilities", liabs.map((x) => ({ label: `${x.a.code} — ${x.a.name}`, amt: -x.bal })), "Total Liabilities", liabs.reduce((s, x) => s - x.bal, 0))}
-              {section("Equity", [
-                ...equity.map((x) => ({ label: `${x.a.code} — ${x.a.name}`, amt: -x.bal })),
-                { label: "Net profit (to date)", amt: netProfitAllTime },
-              ], "Total Equity incl. profit", equity.reduce((s, x) => s - x.bal, 0) + netProfitAllTime)}
-              <div className="flex justify-between rounded-lg bg-[var(--surface2)] p-3 font-bold">
-                <span>Liabilities + Equity</span><span className="mono">Rs. {fmt(totLE)}</span>
-              </div>
-            </div>
-          )}
+          {reportTab !== "Trial Balance" && <div className="max-w-3xl">{qbTable(qbRows())}</div>}
         </section>
       </div>
     );
