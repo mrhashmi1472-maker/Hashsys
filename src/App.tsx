@@ -265,6 +265,7 @@ export default function App() {
   const [ledgerAccount, setLedgerAccount] = useState(CASH);
   const [ledgerFrom, setLedgerFrom] = useState(`${new Date().getFullYear()}-01-01`);
   const [ledgerTo, setLedgerTo] = useState(`${new Date().getFullYear()}-12-31`);
+  const [hideZero, setHideZero] = useState(true);
   const [reportTab, setReportTab] = useState<"Trial Balance" | "Profit & Loss" | "Balance Sheet">("Trial Balance");
   const [newUser, setNewUser] = useState({ name: "", username: "", password: "", role: "Accountant", branch: "Kasur Branch" });
 
@@ -1022,7 +1023,7 @@ export default function App() {
     const treeRows = (rootCode: string, amtFn: (code: string) => number, level = 0): QRow[] => {
       const root = ACCOUNTS.find((x) => x.code === rootCode); if (!root) return [];
       const kids = childrenOf(rootCode);
-      if (!kids.length) return [{ label: root.name, amt: amtFn(rootCode), level }];
+      if (!kids.length) { const v = amtFn(rootCode); return hideZero && v === 0 ? [] : [{ label: root.name, amt: v, level }]; }
       const rows: QRow[] = [{ label: root.name, level, bold: true }];
       let total = 0;
       for (const k of kids) { const kr = treeRows(k.code, amtFn, level + 1); rows.push(...kr); }
@@ -1031,6 +1032,7 @@ export default function App() {
         while (cur) { if (cur.code === rootCode) { under = true; break; } cur = ACCOUNTS.find((y) => y.code === cur?.parent); }
         return under ? t + amtFn(x.code) : t;
       }, 0);
+      if (hideZero && total === 0) return [];
       rows.push({ label: `Total ${root.name}`, amt: total, level, bold: true, total: true });
       return rows;
     };
@@ -1100,7 +1102,7 @@ export default function App() {
     const printReport = () => {
       const el = document.getElementById("report-print-area"); if (!el) return;
       const w = window.open("","_blank"); if (!w) return;
-      w.document.write(`<html><head><title>${reportTab}</title><style>body{font-family:Calibri,Arial,sans-serif;color:#111;padding:24px}h1{font-size:20px;margin:0}h2{font-size:16px;margin:4px 0}.sub{color:#555;margin-bottom:16px}table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid #ddd;padding:6px 8px;text-align:left}.num,.mono{text-align:right}button{display:none}@media print{body{padding:0}}</style></head><body><h1>${settings.company}</h1><h2>${reportTab}</h2><div class="sub">${reportTab==="Profit & Loss"?`${gFrom} to ${gTo}`:`As of ${gTo}`} - APPROVED vouchers</div>${el.innerHTML}<script>window.onload=()=>window.print()<\/script></body></html>`);
+      w.document.write(`<html><head><title>${reportTab}</title><style>body{font-family:Calibri,Arial,sans-serif;color:#111;padding:24px}h1{font-size:20px;margin:0}h2{font-size:16px;margin:4px 0}.sub{color:#555;margin-bottom:16px}table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid #ddd;padding:6px 8px;text-align:left}.num,.mono{text-align:right}button{display:none}@page{size:A4;margin:10mm}@media print{body{padding:0;font-size:10px}td,th{padding:2px 6px !important;font-size:10px}}</style></head><body><h1>${settings.company}</h1><h2>${reportTab}</h2><div class="sub">${reportTab==="Profit & Loss"?`${gFrom} to ${gTo}`:`As of ${gTo}`} - APPROVED vouchers</div>${el.innerHTML}<script>window.onload=()=>window.print()<\/script></body></html>`);
       w.document.close();
     };
 
@@ -1122,8 +1124,7 @@ export default function App() {
         lines.push({ text: "", x: 40, amt: gTo, bold: true, rule: true });
         for (const r of qbRows()) lines.push({ text: r.label, x: 40 + r.level * 18, bold: r.bold, amt: r.amt === undefined ? undefined : fmt(r.amt), rule: r.total });
       }
-      const perPage = 46; const pages: Line[][] = [];
-      for (let i = 0; i < lines.length; i += perPage) pages.push(lines.slice(i, i + perPage));
+      const pages: Line[][] = [lines]; const lineH = Math.min(15, 740 / Math.max(lines.length, 1)); const scale = lineH / 15;
       let pdf = "%PDF-1.4\n"; const offsets: number[] = [];
       const addObj = (body: string) => { offsets.push(pdf.length); pdf += `${offsets.length} 0 obj\n${body}\nendobj\n`; };
       const fontId = 3 + pages.length * 2; const boldId = fontId + 1;
@@ -1132,12 +1133,12 @@ export default function App() {
       pages.forEach((pg, pi) => {
         let content = ""; let y = 800;
         for (const l of pg) {
-          const size = l.size || 10; const font = l.bold ? "/F2" : "/F1";
+          const size = Math.max(6.5, (l.size || 10) * Math.min(1, scale + 0.15)); const font = l.bold ? "/F2" : "/F1";
           const x = l.center ? Math.max(40, 297 - l.text.length * size * 0.28) : l.x;
           if (l.text) content += `BT ${font} ${size} Tf ${x} ${y} Td (${esc(l.text)}) Tj ET\n`;
-          if (l.amt) { const ax = 540 - l.amt.length * 5.6; content += `BT ${font} 10 Tf ${ax} ${y} Td (${esc(l.amt)}) Tj ET\n`; }
+          if (l.amt) { const ax = 540 - l.amt.length * 5.6; content += `BT ${font} ${size} Tf ${ax} ${y} Td (${esc(l.amt)}) Tj ET\n`; }
           if (l.rule) content += `0.5 w 40 ${y + 12} m 545 ${y + 12} l S\n`;
-          y -= 15;
+          y -= lineH;
         }
         content += `BT /F1 8 Tf 280 30 Td (Page ${pi + 1}) Tj ET\n`;
         objs[3 + pi * 2] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents ${4 + pi * 2} 0 R /Resources << /Font << /F1 ${fontId} 0 R /F2 ${boldId} 0 R >> >> >>`;
@@ -1168,6 +1169,7 @@ export default function App() {
           <span className="ml-auto self-center text-sm text-[var(--muted)]">
             {reportTab === "Profit & Loss" ? `${gFrom} to ${gTo}` : `As of ${gTo}`} · APPROVED vouchers
           </span>
+          <button className="btn" onClick={() => setHideZero(!hideZero)}>{hideZero ? "Show Zero Balances" : "Hide Zero Balances"}</button>
           <button className="btn" onClick={printReport}><Printer size={15} /> Print</button>
           <button className="btn" onClick={exportExcel}>Excel Export</button>
           <button className="btn btn-primary" onClick={downloadPdf}>PDF Download</button>
