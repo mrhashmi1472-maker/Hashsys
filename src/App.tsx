@@ -248,8 +248,8 @@ export default function App() {
   const [pwForm, setPwForm] = useState({ current: "", next: "", confirm: "" });
   const [resetUser, setResetUser] = useState<AppUser | null>(null);
   const [resetPw, setResetPw] = useState({ next: "", confirm: "" });
-  const [gFrom] = useState(`${new Date().getFullYear()}-01-01`);
-  const [gTo] = useState(`${new Date().getFullYear()}-12-31`);
+  const [gFrom, setGFrom] = useState(`${new Date().getFullYear()}-01-01`);
+  const [gTo, setGTo] = useState(`${new Date().getFullYear()}-12-31`);
 
   const [statusFilter, setStatusFilter] = useState("All Status");
   const [search, setSearch] = useState("");
@@ -1175,7 +1175,13 @@ export default function App() {
                 : { background: "var(--surface)", borderColor: "var(--line)" }}
               onClick={() => setReportTab(t)}>{t}</button>
           ))}
-          <span className="ml-auto self-center text-sm text-[var(--muted)]">
+          <span className="ml-auto flex items-center gap-2 self-center text-sm">
+            <label className="font-semibold">From</label>
+            <input type="date" className="inp" style={{ width: 160 }} value={gFrom} onChange={(e) => setGFrom(e.target.value)} />
+            <label className="font-semibold">To</label>
+            <input type="date" className="inp" style={{ width: 160 }} value={gTo} onChange={(e) => setGTo(e.target.value)} />
+          </span>
+          <span className="self-center text-sm text-[var(--muted)]">
             {reportTab === "Profit & Loss" ? `${gFrom} to ${gTo}` : `As of ${gTo}`}
           </span>
           <button className="btn" onClick={() => setHideZero(!hideZero)}>{hideZero ? "Show Zero Balances" : "Hide Zero Balances"}</button>
