@@ -295,13 +295,13 @@ header[data-safe-area-sticky-top] .btn:hover{background:#e0e7ff;color:#3730a3;tr
 ::-webkit-scrollbar-track{background:transparent;}
 
 /* UI Settings theme variables */
-.shell{background:linear-gradient(135deg,color-mix(in srgb,var(--primary) 14%,#ffffff),#eef2ff 55%,color-mix(in srgb,var(--primary-dark) 12%,#ffffff)) !important;}
-.btn-primary{background:linear-gradient(135deg,var(--primary),var(--primary-dark)) !important;box-shadow:0 10px 24px -10px var(--primary) !important;}
-.pilltab-active{background:linear-gradient(135deg,var(--primary),var(--primary-dark)) !important;box-shadow:0 12px 26px -10px var(--primary) !important;}
-.pilltab-cyan{background:linear-gradient(135deg,var(--primary),var(--primary-dark)) !important;box-shadow:0 12px 26px -10px var(--primary) !important;}
-.pilltab-blue{color:var(--primary) !important;}
-.btn{color:var(--primary-dark);}
+.shell:not([data-theme="Original"]){background:linear-gradient(135deg,color-mix(in srgb,var(--primary) 14%,#ffffff),#eef2ff 55%,color-mix(in srgb,var(--primary-dark) 12%,#ffffff)) !important;}
+.shell:not([data-theme="Original"]) .btn-primary{background:linear-gradient(135deg,var(--primary),var(--primary-dark)) !important;box-shadow:0 10px 24px -10px var(--primary) !important;}
+.shell:not([data-theme="Original"]) .pilltab-active{background:linear-gradient(135deg,var(--primary),var(--primary-dark)) !important;box-shadow:0 12px 26px -10px var(--primary) !important;}
+.shell:not([data-theme="Original"]) .pilltab-cyan{background:linear-gradient(135deg,var(--primary),var(--primary-dark)) !important;box-shadow:0 12px 26px -10px var(--primary) !important;}
+.shell:not([data-theme="Original"]) .pilltab-blue{color:var(--primary) !important;}
+.shell:not([data-theme="Original"]) .btn{color:var(--primary-dark);}
 
-.btn-primary,.pilltab-active,.pilltab-cyan{color:#ffffff !important;}
+.btn-primary,.pilltab-active,.shell:not([data-theme="Original"]) .pilltab-cyan{color:#ffffff !important;}
 .text-white{color:#ffffff !important;}
-header .btn{background:linear-gradient(135deg,var(--primary),var(--primary-dark)) !important;color:#ffffff !important;border:none !important;}
+.shell:not([data-theme="Original"]) header .btn{background:linear-gradient(135deg,var(--primary),var(--primary-dark)) !important;color:#ffffff !important;border:none !important;}
