@@ -140,7 +140,7 @@ export default function App() {
   const [acctForm, setAcctForm] = useState<null | { original?: string; code: string; name: string; type: string; parent: string; isHead: boolean; isBank: boolean }>(null);
   const [coaSearch, setCoaSearch] = useState("");
   const [settings, setSettings] = useState<UiSettings>(DEFAULT_SETTINGS);
-  const settingsRecId = useRef<string>(""); setNavPosState(v); };
+  const settingsRecId = useRef<string>("");
   const [users, setUsers] = useState<AppUser[]>(MASTER_USERS);
   const [audits, setAudits] = useState<Audit[]>([]);
   const [offline, setOffline] = useState(false);
