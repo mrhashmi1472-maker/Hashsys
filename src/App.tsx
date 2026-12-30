@@ -1018,6 +1018,16 @@ export default function App() {
     const totAssets = assets.reduce((s, x) => s + x.bal, 0);
     const totLE = liabs.reduce((s, x) => s - x.bal, 0) + equity.reduce((s, x) => s - x.bal, 0) + netProfitAllTime;
 
+
+    const monthNames = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+    const dTo = new Date(gTo + "T00:00:00"); const dFrom = new Date(gFrom + "T00:00:00");
+    const sheetSubtitle = reportTab === "Profit & Loss"
+      ? (dFrom.getMonth() === dTo.getMonth() && dFrom.getFullYear() === dTo.getFullYear() ? `${monthNames[dTo.getMonth()]} ${dTo.getFullYear()}` : `${gFrom} to ${gTo}`)
+      : reportTab === "Balance Sheet" ? "All Transactions"
+      : `As of ${monthNames[dTo.getMonth()]} ${dTo.getDate()}, ${dTo.getFullYear()}`;
+    const colDate = reportTab === "Profit & Loss"
+      ? `${monthNames[dTo.getMonth()].slice(0,3)} ${String(dTo.getFullYear()).slice(2)}`
+      : `${monthNames[dTo.getMonth()].slice(0,3)} ${dTo.getDate()}, ${String(dTo.getFullYear()).slice(2)}`;
     type QRow = { label: string; amt?: number; level: number; bold?: boolean; total?: boolean };
     const childrenOf = (code: string) => ACCOUNTS.filter((x) => x.parent === code && x.active !== false).sort((x, y) => Number(!!y.isHead) - Number(!!x.isHead) || x.code.localeCompare(y.code));
     const treeRows = (rootCode: string, amtFn: (code: string) => number, level = 0): QRow[] => {
@@ -1075,7 +1085,7 @@ export default function App() {
     };
     const qbTable = (rows: QRow[]) => (
       <table className="w-full" style={{ fontFamily: "Calibri, Arial, sans-serif" }}>
-        <thead><tr><th className="th"></th><th className="th num">{gTo}</th></tr></thead>
+        <thead><tr><th className="th"></th><th className="th num">{colDate}</th></tr></thead>
         <tbody>
           {rows.map((r, i) => (
             <tr key={i} style={r.total ? { borderTop: "1px solid #9ca3af" } : undefined}>
@@ -1090,11 +1100,11 @@ export default function App() {
       if (reportTab === "Trial Balance") return [["Account Code","Account Name","Type","Debit (Rs.)","Credit (Rs.)"],
         ...balances.map(({a,bal})=>[a.code,a.name,a.type,bal>0?String(bal):"",bal<0?String(-bal):""]),
         ["","","TOTALS",String(tbD),String(tbC)]];
-      return [["", gTo], ...qbRows().map((r) => ["    ".repeat(r.level) + r.label, r.amt === undefined ? "" : String(r.amt)])];
+      return [["", colDate], ...qbRows().map((r) => ["    ".repeat(r.level) + r.label, r.amt === undefined ? "" : String(r.amt)])];
     };
     const exportExcel = () => {
       const rows = reportRows();
-      const html = `<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8"></head><body><h2 style="text-align:center">Hash Feed Mills (Pvt) Ltd</h2><h3 style="text-align:center">${reportTab}</h3><p style="text-align:center">${reportTab==="Profit & Loss"?`${gFrom} to ${gTo}`:`As of ${gTo}`}</p><table border="1">${rows.map((r)=>`<tr>${r.map((c)=>`<td>${c}</td>`).join("")}</tr>`).join("")}</table></body></html>`;
+      const html = `<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8"></head><body><h2 style="text-align:center">Hash Feed Mills (Pvt) Ltd</h2><h3 style="text-align:center">${reportTab}</h3><p style="text-align:center">${sheetSubtitle}</p><table border="1">${rows.map((r)=>`<tr>${r.map((c)=>`<td>${c}</td>`).join("")}</tr>`).join("")}</table></body></html>`;
       const a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob(["\ufeff"+html],{type:"application/vnd.ms-excel"}));
       a.download = `${reportTab.replace(/[^A-Za-z]+/g,"_")}_${gTo}.xls`; a.click(); URL.revokeObjectURL(a.href);
@@ -1112,8 +1122,7 @@ export default function App() {
       const lines: Line[] = [
         { text: "Hash Feed Mills (Pvt) Ltd", x: 297, bold: true, size: 14, center: true },
         { text: reportTab, x: 297, bold: true, size: 12, center: true },
-        { text: reportTab === "Profit & Loss" ? `${gFrom} to ${gTo}` : gTo, x: 297, size: 10, center: true },
-        { text: "Accrual Basis", x: 297, size: 10, center: true },
+        { text: sheetSubtitle, x: 297, size: 10, center: true },
         { text: "", x: 40 },
       ];
       if (reportTab === "Trial Balance") {
@@ -1121,7 +1130,7 @@ export default function App() {
         for (const { a, bal } of balances) lines.push({ text: `${a.code} - ${a.name}`, x: 40, amt: bal > 0 ? fmt(bal) : fmt(-bal) });
         lines.push({ text: "TOTAL", x: 40, bold: true, amt: `${fmt(tbD)}    ${fmt(tbC)}`, rule: true });
       } else {
-        lines.push({ text: "", x: 40, amt: gTo, bold: true, rule: true });
+        lines.push({ text: "", x: 40, amt: colDate, bold: true, rule: true });
         for (const r of qbRows()) lines.push({ text: r.label, x: 40 + r.level * 18, bold: r.bold, amt: r.amt === undefined ? undefined : fmt(r.amt), rule: r.total });
       }
       const pages: Line[][] = [lines]; const lineH = Math.min(15, 740 / Math.max(lines.length, 1)); const scale = lineH / 15;
@@ -1178,8 +1187,7 @@ export default function App() {
           <div className="mb-3 text-center" style={{ fontFamily: "Calibri, Arial, sans-serif" }}>
             <div className="text-lg font-bold">Hash Feed Mills (Pvt) Ltd</div>
             <div className="font-bold">{reportTab}</div>
-            <div className="text-sm">{reportTab === "Profit & Loss" ? `${gFrom} to ${gTo}` : `As of ${gTo}`}</div>
-            <div className="text-sm text-[var(--muted)]">Accrual Basis</div>
+            <div className="text-sm">{sheetSubtitle}</div>
           </div>
           {reportTab === "Trial Balance" && (
             <table className="w-full min-w-[560px]">
