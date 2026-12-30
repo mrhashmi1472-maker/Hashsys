@@ -1018,7 +1018,7 @@ export default function App() {
     const totLE = liabs.reduce((s, x) => s - x.bal, 0) + equity.reduce((s, x) => s - x.bal, 0) + netProfitAllTime;
 
     type QRow = { label: string; amt?: number; level: number; bold?: boolean; total?: boolean };
-    const childrenOf = (code: string) => ACCOUNTS.filter((x) => x.parent === code && x.active !== false);
+    const childrenOf = (code: string) => ACCOUNTS.filter((x) => x.parent === code && x.active !== false).sort((x, y) => Number(!!y.isHead) - Number(!!x.isHead) || x.code.localeCompare(y.code));
     const treeRows = (rootCode: string, amtFn: (code: string) => number, level = 0): QRow[] => {
       const root = ACCOUNTS.find((x) => x.code === rootCode); if (!root) return [];
       const kids = childrenOf(rootCode);
@@ -1105,36 +1105,56 @@ export default function App() {
     };
 
     const downloadPdf = () => {
-      const rows = reportRows();
-      const lines: string[] = [settings.company, reportTab, reportTab === "Profit & Loss" ? `${gFrom} to ${gTo}` : `As of ${gTo}`, "Accrual Basis", ""];
-      for (const r of rows) lines.push(r.join("    "));
       const esc = (t: string) => t.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
-      const perPage = 48; const pages: string[][] = [];
+      type Line = { text: string; x: number; bold?: boolean; size?: number; amt?: string; rule?: boolean; center?: boolean };
+      const lines: Line[] = [
+        { text: settings.company, x: 297, bold: true, size: 14, center: true },
+        { text: reportTab, x: 297, bold: true, size: 12, center: true },
+        { text: reportTab === "Profit & Loss" ? `${gFrom} to ${gTo}` : gTo, x: 297, size: 10, center: true },
+        { text: "Accrual Basis", x: 297, size: 10, center: true },
+        { text: "", x: 40 },
+      ];
+      if (reportTab === "Trial Balance") {
+        lines.push({ text: "Account", x: 40, bold: true, amt: "Debit          Credit", rule: true });
+        for (const { a, bal } of balances) lines.push({ text: `${a.code} - ${a.name}`, x: 40, amt: bal > 0 ? fmt(bal) : fmt(-bal) });
+        lines.push({ text: "TOTAL", x: 40, bold: true, amt: `${fmt(tbD)}    ${fmt(tbC)}`, rule: true });
+      } else {
+        lines.push({ text: "", x: 40, amt: gTo, bold: true, rule: true });
+        for (const r of qbRows()) lines.push({ text: r.label, x: 40 + r.level * 18, bold: r.bold, amt: r.amt === undefined ? undefined : fmt(r.amt), rule: r.total });
+      }
+      const perPage = 46; const pages: Line[][] = [];
       for (let i = 0; i < lines.length; i += perPage) pages.push(lines.slice(i, i + perPage));
       let pdf = "%PDF-1.4\n"; const offsets: number[] = [];
-      const addObj = (body: string) => { offsets.push(pdf.length); pdf += `${offsets.length} 0 obj\n${body}\nendobj\n`; return offsets.length; };
-      const fontId = 3 + pages.length * 2;
-      const pageIds: number[] = [];
-      // placeholder objects built in order: 1 catalog, 2 pages, then page/content pairs, font last
-      const objs: string[] = [];
+      const addObj = (body: string) => { offsets.push(pdf.length); pdf += `${offsets.length} 0 obj\n${body}\nendobj\n`; };
+      const fontId = 3 + pages.length * 2; const boldId = fontId + 1;
+      const objs: string[] = []; const pageIds: number[] = [];
       objs[1] = "<< /Type /Catalog /Pages 2 0 R >>";
       pages.forEach((pg, pi) => {
-        const content = "BT /F1 11 Tf 40 800 Td 14 TL " + pg.map((l, i) => `${i ? "T* " : ""}(${esc(l)}) Tj`).join(" ") + " ET";
-        objs[3 + pi * 2] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents ${4 + pi * 2} 0 R /Resources << /Font << /F1 ${fontId} 0 R >> >> >>`;
-        objs[4 + pi * 2] = `<< /Length ${content.length} >>\nstream\n${content}\nendstream`;
+        let content = ""; let y = 800;
+        for (const l of pg) {
+          const size = l.size || 10; const font = l.bold ? "/F2" : "/F1";
+          const x = l.center ? Math.max(40, 297 - l.text.length * size * 0.28) : l.x;
+          if (l.text) content += `BT ${font} ${size} Tf ${x} ${y} Td (${esc(l.text)}) Tj ET\n`;
+          if (l.amt) { const ax = 540 - l.amt.length * 5.6; content += `BT ${font} 10 Tf ${ax} ${y} Td (${esc(l.amt)}) Tj ET\n`; }
+          if (l.rule) content += `0.5 w 40 ${y + 12} m 545 ${y + 12} l S\n`;
+          y -= 15;
+        }
+        content += `BT /F1 8 Tf 280 30 Td (Page ${pi + 1}) Tj ET\n`;
+        objs[3 + pi * 2] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents ${4 + pi * 2} 0 R /Resources << /Font << /F1 ${fontId} 0 R /F2 ${boldId} 0 R >> >> >>`;
+        objs[4 + pi * 2] = `<< /Length ${content.length} >>\nstream\n${content}endstream`;
         pageIds.push(3 + pi * 2);
       });
       objs[2] = `<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(" ")}] /Count ${pages.length} >>`;
       objs[fontId] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>";
-      for (let i = 1; i <= fontId; i++) addObj(objs[i] || "<<>>");
+      objs[boldId] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>";
+      for (let i = 1; i <= boldId; i++) addObj(objs[i] || "<<>>");
       const xref = pdf.length;
-      pdf += `xref\n0 ${fontId + 1}\n0000000000 65535 f \n` + offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("");
-      pdf += `trailer << /Size ${fontId + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+      pdf += `xref\n0 ${boldId + 1}\n0000000000 65535 f \n` + offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("");
+      pdf += `trailer << /Size ${boldId + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
       const a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob([pdf], { type: "application/pdf" }));
       a.download = `${reportTab.replace(/[^A-Za-z]+/g, "_")}_${gTo}.pdf`; a.click(); URL.revokeObjectURL(a.href);
     };
-
     return (
       <div className="space-y-4">
         <div className="flex flex-wrap gap-2">
