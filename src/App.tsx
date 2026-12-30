@@ -50,8 +50,8 @@ const SEED_ACCOUNTS: Account[] = [
   { code: "70427-0017", name: "Generator Maintenance Exp", type: "Expense" },
   { code: "70501-0001", name: "Transport / Freight Exp", type: "Expense" },
 ];
-interface UiSettings { erpName: string; erpSuffix: string; company: string; address: string; phone: string; theme: string; font: string; cardScheme: string; cardColors: string[]; cardSolid: boolean; cardText: string }
-const DEFAULT_SETTINGS: UiSettings = { erpName: "HashBooks", erpSuffix: "ERP Sys", company: "Hash Feed Mills (Pvt) Ltd", address: "Industrial Estate, Kasur, Punjab", phone: "049-2760000", theme: "Blue", font: "Calibri", cardScheme: "Current", cardColors: ["#059669", "#7c3aed", "#2563eb", "#ea580c", "#0284c7"], cardSolid: false, cardText: "white" };
+interface UiSettings { erpName: string; erpSuffix: string; company: string; address: string; phone: string; theme: string; font: string; cardScheme: string; cardColors: string[]; cardSolid: boolean; cardText: string; navPos: string }
+const DEFAULT_SETTINGS: UiSettings = { erpName: "HashBooks", erpSuffix: "ERP Sys", company: "Hash Feed Mills (Pvt) Ltd", address: "Industrial Estate, Kasur, Punjab", phone: "049-2760000", theme: "Blue", font: "Calibri", cardScheme: "Current", cardColors: ["#059669", "#7c3aed", "#2563eb", "#ea580c", "#0284c7"], cardSolid: false, cardText: "white", navPos: "top" };
 const CARD_SCHEMES: Record<string, string[]> = {
   Current: ["linear-gradient(135deg,#22c55e,#059669)", "linear-gradient(135deg,#a855f7,#7c3aed)", "linear-gradient(135deg,#3b82f6,#2563eb)", "linear-gradient(135deg,#fb923c,#ea580c)", "linear-gradient(135deg,#06b6d4,#0284c7)"],
   Ocean: ["linear-gradient(135deg,#06b6d4,#0369a1)", "linear-gradient(135deg,#38bdf8,#2563eb)", "linear-gradient(135deg,#2dd4bf,#0f766e)", "linear-gradient(135deg,#60a5fa,#1d4ed8)", "linear-gradient(135deg,#22d3ee,#155e75)"],
@@ -131,7 +131,7 @@ const blankForm = (): FormState => ({
 });
 
 export default function App() {
-  const [module, setModule] = useState<"Dashboard" | "Accounting" | "Security">("Dashboard");
+  const [module, setModule] = useState<"Dashboard" | "Accounting" | "Security" | "UI Settings">("Dashboard");
   const [acctTab, setAcctTab] = useState<"Dashboard" | "Accounts Ledger" | "Vouchers" | "Financial Reports" | "Chart of Accounts">("Vouchers");
   const [vType, setVType] = useState<VType>("CPV");
   const [vouchers, setVouchers] = useState<Voucher[]>([]);
@@ -140,9 +140,7 @@ export default function App() {
   const [acctForm, setAcctForm] = useState<null | { original?: string; code: string; name: string; type: string; parent: string; isHead: boolean; isBank: boolean }>(null);
   const [coaSearch, setCoaSearch] = useState("");
   const [settings, setSettings] = useState<UiSettings>(DEFAULT_SETTINGS);
-  const settingsRecId = useRef<string>("");
-  const [navPos, setNavPosState] = useState<"top" | "side">(() => (localStorage.getItem("hb-navpos") as "top" | "side") || "top");
-  const setNavPos = (v: "top" | "side") => { localStorage.setItem("hb-navpos", v); setNavPosState(v); };
+  const settingsRecId = useRef<string>(""); setNavPosState(v); };
   const [users, setUsers] = useState<AppUser[]>(MASTER_USERS);
   const [audits, setAudits] = useState<Audit[]>([]);
   const [offline, setOffline] = useState(false);
@@ -590,7 +588,7 @@ export default function App() {
   );
   const heading = !currentUser ? "Login"
     : module === "Dashboard" ? "Dashboard"
-    : module === "Security" ? "Security"
+     : module === "Security" ? "Security" : module === "UI Settings" ? "User Interface Settings"
     : "Accounting & Finance";
 
   function renderDashboard() {
@@ -993,18 +991,7 @@ export default function App() {
     );
   }
 
-  function renderSecurity() {
-    const matrix: [string, boolean, boolean, boolean][] = [
-      ["Create / edit vouchers", true, true, false],
-      ["Approve vouchers", true, false, false],
-      ["Reverse vouchers", true, false, false],
-      ["View ledger & reports", true, true, true],
-      ["Manage users & roles", true, false, false],
-      ["View audit log", true, true, false],
-    ];
-    const yn = (b: boolean) => b
-      ? <Check size={16} className="inline text-[var(--green-ink)]" />
-      : <X size={16} className="inline text-[var(--muted)]" />;
+  function renderUiSettings() {
     const set = (patch: Partial<UiSettings>) => setSettings({ ...settings, ...patch });
     return (
       <div className="space-y-5">
@@ -1015,7 +1002,7 @@ export default function App() {
             <div><label className="lbl">ERP First Name</label><input className="inp" value={settings.erpName} onChange={(e) => set({ erpName: e.target.value })} placeholder="HashBooks" /></div>
             <div><label className="lbl">ERP Suffix</label><input className="inp" value={settings.erpSuffix} onChange={(e) => set({ erpSuffix: e.target.value })} placeholder="ERP Sys" /></div>
             <div><label className="lbl">Navigation Position</label>
-              <select className="inp" value={navPos} onChange={(e) => setNavPos(e.target.value as "top" | "side")}><option value="top">Top Panel</option><option value="side">Side Panel</option></select></div>
+              <select className="inp" value={settings.navPos} onChange={(e) => set({ navPos: e.target.value })}><option value="top">Top Panel</option><option value="side">Side Panel</option></select></div>
             <div><label className="lbl">Company Name (print)</label><input className="inp" value={settings.company} onChange={(e) => set({ company: e.target.value })} /></div>
             <div><label className="lbl">Company Address (print)</label><input className="inp" value={settings.address} onChange={(e) => set({ address: e.target.value })} /></div>
             <div><label className="lbl">Company Phone (print)</label><input className="inp" value={settings.phone} onChange={(e) => set({ phone: e.target.value })} /></div>
@@ -1043,6 +1030,24 @@ export default function App() {
             <button className="btn btn-ghost" onClick={() => { setSettings(DEFAULT_SETTINGS); }}>Reset to Default</button>
           </div>
         </section>
+      </div>
+    );
+  }
+
+  function renderSecurity() {
+    const matrix: [string, boolean, boolean, boolean][] = [
+      ["Create / edit vouchers", true, true, false],
+      ["Approve vouchers", true, false, false],
+      ["Reverse vouchers", true, false, false],
+      ["View ledger & reports", true, true, true],
+      ["Manage users & roles", true, false, false],
+      ["View audit log", true, true, false],
+    ];
+    const yn = (b: boolean) => b
+      ? <Check size={16} className="inline text-[var(--green-ink)]" />
+      : <X size={16} className="inline text-[var(--muted)]" />;
+    return (
+      <div className="space-y-5">
         <section className="card overflow-x-auto">
           <h2 className="p-4 pb-2 font-bold">Users</h2>
           <table className="w-full min-w-[560px]">
@@ -1456,10 +1461,6 @@ export default function App() {
               onClick={async () => { setLoading(true); await loadData(); showToast(offline ? "Backend unavailable." : "Data refreshed."); }}>
               <RefreshCw size={15} className={loading ? "animate-spin" : ""} /> Refresh
             </button>
-            <button className="btn btn-sm bg-white/15 text-white hover:bg-white/25" title="Navigation position"
-              onClick={() => setNavPos(navPos === "top" ? "side" : "top")}>
-              {navPos === "top" ? "⇤ Side Panel" : "⇥ Top Panel"}
-            </button>
           </div>
           )}
           {currentUser && (
@@ -1475,10 +1476,10 @@ export default function App() {
           </div>
           )}
         </div>
-        {currentUser && !currentUser.mustChangePassword && navPos === "top" && (
+        {currentUser && !currentUser.mustChangePassword && settings.navPos === "top" && (
         <nav className="mx-auto max-w-7xl px-4 pb-3" aria-label="Modules">
-          <div className="pillbar grid grid-cols-3">
-            {(["Dashboard", "Accounting", "Security"] as const).filter((m) => m !== "Security" || currentUser?.role === "Admin").map((m) => (
+          <div className="pillbar grid grid-cols-2 lg:grid-cols-4">
+            {(["Dashboard", "Accounting", "Security", "UI Settings"] as const).filter((m) => (m !== "Security" && m !== "UI Settings") || currentUser?.role === "Admin").map((m) => (
               <button key={m}
                 className={module === m ? "pilltab pilltab-cyan" : m === "Dashboard" ? "pilltab pilltab-blue" : "pilltab"}
                 onClick={() => setModule(m)}>
@@ -1490,9 +1491,9 @@ export default function App() {
         )}
       </header>
 
-      {currentUser && !currentUser.mustChangePassword && navPos === "side" && (
+      {currentUser && !currentUser.mustChangePassword && settings.navPos === "side" && (
         <aside className="fixed bottom-0 left-0 top-16 z-20 hidden w-52 flex-col gap-2 p-3 md:flex" style={{ background: "var(--primary-dark)" }} aria-label="Main pages">
-          {(["Dashboard", "Accounting", "Security"] as const).filter((m) => m !== "Security" || currentUser?.role === "Admin").map((m) => (
+          {(["Dashboard", "Accounting", "Security", "UI Settings"] as const).filter((m) => (m !== "Security" && m !== "UI Settings") || currentUser?.role === "Admin").map((m) => (
             <button key={m} onClick={() => setModule(m)}
               className="flex items-center gap-2 rounded-xl px-4 py-3 text-left font-bold text-white"
               style={module === m ? { background: "linear-gradient(135deg,#06b6d4,#2563eb)" } : { background: "rgba(255,255,255,.12)" }}>
@@ -1501,7 +1502,7 @@ export default function App() {
           ))}
         </aside>
       )}
-      <main className="mx-auto max-w-7xl px-4 py-5" style={currentUser && navPos === "side" ? { marginLeft: "13rem" } : undefined}>
+      <main className="mx-auto max-w-7xl px-4 py-5" style={currentUser && settings.navPos === "side" ? { marginLeft: "13rem" } : undefined}>
         {!currentUser ? (
           <form onSubmit={doLogin} className="card mx-auto mt-10 max-w-md p-8">
             <div className="text-center">
@@ -1570,6 +1571,7 @@ export default function App() {
 
             {module === "Dashboard" && renderDashboard()}
             {module === "Security" && renderSecurity()}
+            {module === "UI Settings" && currentUser?.role === "Admin" && renderUiSettings()}
             {module === "Accounting" && acctTab === "Dashboard" && renderDashboard()}
             {module === "Accounting" && acctTab === "Vouchers" && renderVouchers()}
             {module === "Accounting" && acctTab === "Accounts Ledger" && renderLedger()}
