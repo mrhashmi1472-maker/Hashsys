@@ -922,7 +922,7 @@ export default function App() {
             <input id="ledger-from" type="date" className="inp" value={ledgerFrom} onChange={(e) => setLedgerFrom(e.target.value)} /></div>
           <div><label className="lbl" htmlFor="ledger-to">To</label>
             <input id="ledger-to" type="date" className="inp" value={ledgerTo} onChange={(e) => setLedgerTo(e.target.value)} /></div>
-          <div className="text-sm text-[var(--muted)]">Posted entries from APPROVED vouchers only.</div>
+          <div className="text-sm text-[var(--muted)]">Posted entries only.</div>
         </section>
         <section className="card overflow-x-auto">
           <h2 className="p-4 pb-2 font-bold">{acctLabel(ledgerAccount)}</h2>
@@ -1094,7 +1094,7 @@ export default function App() {
     };
     const exportExcel = () => {
       const rows = reportRows();
-      const html = `<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8"></head><body><h2>${settings.company}</h2><h3>${reportTab}</h3><p>${reportTab==="Profit & Loss"?`${gFrom} to ${gTo}`:`As of ${gTo}`}</p><table border="1">${rows.map((r)=>`<tr>${r.map((c)=>`<td>${c}</td>`).join("")}</tr>`).join("")}</table></body></html>`;
+      const html = `<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8"></head><body><h2 style="text-align:center">Hash Feed Mills (Pvt) Ltd</h2><h3 style="text-align:center">${reportTab}</h3><p style="text-align:center">${reportTab==="Profit & Loss"?`${gFrom} to ${gTo}`:`As of ${gTo}`}</p><table border="1">${rows.map((r)=>`<tr>${r.map((c)=>`<td>${c}</td>`).join("")}</tr>`).join("")}</table></body></html>`;
       const a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob(["\ufeff"+html],{type:"application/vnd.ms-excel"}));
       a.download = `${reportTab.replace(/[^A-Za-z]+/g,"_")}_${gTo}.xls`; a.click(); URL.revokeObjectURL(a.href);
@@ -1102,7 +1102,7 @@ export default function App() {
     const printReport = () => {
       const el = document.getElementById("report-print-area"); if (!el) return;
       const w = window.open("","_blank"); if (!w) return;
-      w.document.write(`<html><head><title>${reportTab}</title><style>body{font-family:Calibri,Arial,sans-serif;color:#111;padding:24px}h1{font-size:20px;margin:0}h2{font-size:16px;margin:4px 0}.sub{color:#555;margin-bottom:16px}table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid #ddd;padding:6px 8px;text-align:left}.num,.mono{text-align:right}button{display:none}@page{size:A4;margin:10mm}@media print{body{padding:0;font-size:10px}td,th{padding:2px 6px !important;font-size:10px}}</style></head><body><h1>${settings.company}</h1><h2>${reportTab}</h2><div class="sub">${reportTab==="Profit & Loss"?`${gFrom} to ${gTo}`:`As of ${gTo}`} - APPROVED vouchers</div>${el.innerHTML}<script>window.onload=()=>window.print()<\/script></body></html>`);
+      w.document.write(`<html><head><title>${reportTab}</title><style>body{font-family:Calibri,Arial,sans-serif;color:#111;padding:24px}h1{font-size:20px;margin:0;text-align:center}h2{font-size:16px;margin:4px 0;text-align:center}.sub{color:#555;margin-bottom:16px;text-align:center}table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid #ddd;padding:6px 8px;text-align:left}.num,.mono{text-align:right}button{display:none}@page{size:A4;margin:10mm}@media print{body{padding:0;font-size:10px}td,th{padding:2px 6px !important;font-size:10px}}</style></head><body><h1>Hash Feed Mills (Pvt) Ltd</h1><h2>${reportTab}</h2><div class="sub">${reportTab==="Profit & Loss"?`${gFrom} to ${gTo}`:`As of ${gTo}`}</div>${el.innerHTML}<script>window.onload=()=>window.print()<\/script></body></html>`);
       w.document.close();
     };
 
@@ -1110,7 +1110,7 @@ export default function App() {
       const esc = (t: string) => t.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
       type Line = { text: string; x: number; bold?: boolean; size?: number; amt?: string; rule?: boolean; center?: boolean };
       const lines: Line[] = [
-        { text: settings.company, x: 297, bold: true, size: 14, center: true },
+        { text: "Hash Feed Mills (Pvt) Ltd", x: 297, bold: true, size: 14, center: true },
         { text: reportTab, x: 297, bold: true, size: 12, center: true },
         { text: reportTab === "Profit & Loss" ? `${gFrom} to ${gTo}` : gTo, x: 297, size: 10, center: true },
         { text: "Accrual Basis", x: 297, size: 10, center: true },
@@ -1167,7 +1167,7 @@ export default function App() {
               onClick={() => setReportTab(t)}>{t}</button>
           ))}
           <span className="ml-auto self-center text-sm text-[var(--muted)]">
-            {reportTab === "Profit & Loss" ? `${gFrom} to ${gTo}` : `As of ${gTo}`} · APPROVED vouchers
+            {reportTab === "Profit & Loss" ? `${gFrom} to ${gTo}` : `As of ${gTo}`}
           </span>
           <button className="btn" onClick={() => setHideZero(!hideZero)}>{hideZero ? "Show Zero Balances" : "Hide Zero Balances"}</button>
           <button className="btn" onClick={printReport}><Printer size={15} /> Print</button>
@@ -1176,9 +1176,9 @@ export default function App() {
         </div>
         <section id="report-print-area" className="card overflow-x-auto p-4">
           <div className="mb-3 text-center" style={{ fontFamily: "Calibri, Arial, sans-serif" }}>
-            <div className="text-lg font-bold">{settings.company}</div>
+            <div className="text-lg font-bold">Hash Feed Mills (Pvt) Ltd</div>
             <div className="font-bold">{reportTab}</div>
-            <div className="text-sm">{reportTab === "Profit & Loss" ? `${gFrom} to ${gTo}` : gTo}</div>
+            <div className="text-sm">{reportTab === "Profit & Loss" ? `${gFrom} to ${gTo}` : `As of ${gTo}`}</div>
             <div className="text-sm text-[var(--muted)]">Accrual Basis</div>
           </div>
           {reportTab === "Trial Balance" && (
