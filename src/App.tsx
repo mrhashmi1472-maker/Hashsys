@@ -50,6 +50,18 @@ const SEED_ACCOUNTS: Account[] = [
   { code: "70427-0017", name: "Generator Maintenance Exp", type: "Expense" },
   { code: "70501-0001", name: "Transport / Freight Exp", type: "Expense" },
 ];
+interface UiSettings { erpName: string; erpSuffix: string; company: string; address: string; phone: string; theme: string; font: string; cardScheme: string; cardColors: string[]; cardSolid: boolean; cardText: string }
+const DEFAULT_SETTINGS: UiSettings = { erpName: "HashBooks", erpSuffix: "ERP Sys", company: "Hash Feed Mills (Pvt) Ltd", address: "Industrial Estate, Kasur, Punjab", phone: "049-2760000", theme: "Blue", font: "Calibri", cardScheme: "Current", cardColors: ["#059669", "#7c3aed", "#2563eb", "#ea580c", "#0284c7"], cardSolid: false, cardText: "white" };
+const CARD_SCHEMES: Record<string, string[]> = {
+  Current: ["linear-gradient(135deg,#22c55e,#059669)", "linear-gradient(135deg,#a855f7,#7c3aed)", "linear-gradient(135deg,#3b82f6,#2563eb)", "linear-gradient(135deg,#fb923c,#ea580c)", "linear-gradient(135deg,#06b6d4,#0284c7)"],
+  Ocean: ["linear-gradient(135deg,#06b6d4,#0369a1)", "linear-gradient(135deg,#38bdf8,#2563eb)", "linear-gradient(135deg,#2dd4bf,#0f766e)", "linear-gradient(135deg,#60a5fa,#1d4ed8)", "linear-gradient(135deg,#22d3ee,#155e75)"],
+  Sunset: ["linear-gradient(135deg,#fb923c,#dc2626)", "linear-gradient(135deg,#f472b6,#db2777)", "linear-gradient(135deg,#facc15,#ea580c)", "linear-gradient(135deg,#c084fc,#7c3aed)", "linear-gradient(135deg,#fb7185,#be123c)"],
+  Forest: ["linear-gradient(135deg,#4ade80,#15803d)", "linear-gradient(135deg,#a3e635,#4d7c0f)", "linear-gradient(135deg,#34d399,#065f46)", "linear-gradient(135deg,#d6a419,#92400e)", "linear-gradient(135deg,#2dd4bf,#134e4a)"],
+  Royal: ["linear-gradient(135deg,#a855f7,#6d28d9)", "linear-gradient(135deg,#818cf8,#4338ca)", "linear-gradient(135deg,#e879f9,#a21caf)", "linear-gradient(135deg,#60a5fa,#1e3a8a)", "linear-gradient(135deg,#c084fc,#581c87)"],
+  Mono: ["linear-gradient(135deg,#3b82f6,#1d4ed8)", "linear-gradient(135deg,#3b82f6,#1d4ed8)", "linear-gradient(135deg,#3b82f6,#1d4ed8)", "linear-gradient(135deg,#3b82f6,#1d4ed8)", "linear-gradient(135deg,#3b82f6,#1d4ed8)"],
+  Pastel: ["linear-gradient(135deg,#bbf7d0,#86efac)", "linear-gradient(135deg,#e9d5ff,#c4b5fd)", "linear-gradient(135deg,#bfdbfe,#93c5fd)", "linear-gradient(135deg,#fed7aa,#fdba74)", "linear-gradient(135deg,#a5f3fc,#67e8f9)"],
+};
+const THEMES: Record<string, [string, string]> = { Blue: ["#2563eb", "#1e3a8a"], Green: ["#059669", "#064e3b"], Purple: ["#7c3aed", "#4c1d95"], Teal: ["#0d9488", "#134e4a"], Orange: ["#ea580c", "#7c2d12"], Dark: ["#334155", "#0f172a"] };
 let ACCOUNTS: Account[] = [...SEED_ACCOUNTS];
 const acct = (code: string) => ACCOUNTS.find((a) => a.code === code);
 const acctLabel = (code: string) => { const a = acct(code); return a ? `${a.name} (${a.code})` : code; };
@@ -127,6 +139,10 @@ export default function App() {
   const setAccounts = (list: Account[]) => { ACCOUNTS = list; setAccountsState(list); };
   const [acctForm, setAcctForm] = useState<null | { original?: string; code: string; name: string; type: string; parent: string; isHead: boolean; isBank: boolean }>(null);
   const [coaSearch, setCoaSearch] = useState("");
+  const [settings, setSettings] = useState<UiSettings>(DEFAULT_SETTINGS);
+  const settingsRecId = useRef<string>("");
+  const [navPos, setNavPosState] = useState<"top" | "side">(() => (localStorage.getItem("hb-navpos") as "top" | "side") || "top");
+  const setNavPos = (v: "top" | "side") => { localStorage.setItem("hb-navpos", v); setNavPosState(v); };
   const [users, setUsers] = useState<AppUser[]>(MASTER_USERS);
   const [audits, setAudits] = useState<Audit[]>([]);
   const [offline, setOffline] = useState(false);
@@ -167,11 +183,12 @@ export default function App() {
 
   async function loadData() {
     try {
-      const [v, u, a, ac] = await Promise.all([
+      const [v, u, a, ac, st] = await Promise.all([
         api("records.list", { collection: "vouchers", limit: 100 }),
         api("records.list", { collection: "users", limit: 100 }),
         api("records.list", { collection: "audit", limit: 100 }),
         api("records.list", { collection: "accounts", limit: 100 }),
+        api("records.list", { collection: "settings", limit: 10 }),
       ]);
       const vRecs = (v.records || []) as { id: string; value: Voucher }[];
       vRecs.forEach((r) => { voucherRecIds.current[r.value.key] = r.id; });
@@ -202,6 +219,8 @@ export default function App() {
         }
         setAccounts([...SEED_ACCOUNTS]);
       }
+      const stRecs = (st.records || []) as { id: string; value: UiSettings }[];
+      if (stRecs.length) { settingsRecId.current = stRecs[stRecs.length - 1].id; setSettings({ ...DEFAULT_SETTINGS, ...stRecs[stRecs.length - 1].value }); }
       const uRecs = (u.records || []) as { id: string; value: AppUser }[];
       uRecs.forEach((r) => { userRecIds.current[r.value.key] = r.id; });
       const mergedU = [...MASTER_USERS];
@@ -470,6 +489,14 @@ export default function App() {
     const updated = { ...a, active: true }; await persistAccount(updated);
     setAccounts(accounts.map((x) => x.code === a.code ? updated : x)); showToast(`Account ${a.code} reactivated.`);
   }
+  async function saveSettings(next: UiSettings) {
+    setSettings(next);
+    try {
+      if (settingsRecId.current) await api("records.replace", { collection: "settings", id: settingsRecId.current, value: next });
+      else { const rec = await api("records.create", { collection: "settings", value: next, idempotency_key: "hb-settings-main" }); settingsRecId.current = rec.id; }
+      showToast("User Interface Settings saved for all users.");
+    } catch { showToast("Settings applied here, but saving to database failed."); }
+  }
   async function persistUser(u: AppUser): Promise<boolean> {
     try {
       const existing = userRecIds.current[u.key];
@@ -589,9 +616,9 @@ export default function App() {
         </div>
         <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-5">
           {kpis.map((k) => (
-            <div key={k.label} className="rounded-xl px-3 py-2 text-white shadow" style={{ background: k.bg, fontFamily: "Calibri, Arial, sans-serif" }}>
-              <div className="text-[14px] font-bold text-white">{k.label}</div>
-              <div className="break-words text-center text-[20px] font-bold leading-tight text-white">{k.value}</div>
+            <div key={k.label} className="rounded-xl px-3 py-2 text-white shadow" style={{ background: settings.cardScheme === "Custom" ? (settings.cardSolid ? settings.cardColors[kpis.indexOf(k)] : `linear-gradient(135deg, ${settings.cardColors[kpis.indexOf(k)]}, ${settings.cardColors[kpis.indexOf(k)]}cc)`) : (CARD_SCHEMES[settings.cardScheme] || CARD_SCHEMES.Current)[kpis.indexOf(k)], fontFamily: "Calibri, Arial, sans-serif", color: settings.cardScheme === "Pastel" ? "#111827" : settings.cardText }}>
+              <div className="text-[14px] font-bold">{k.label}</div>
+              <div className="break-words text-center text-[20px] font-bold leading-tight">{k.value}</div>
             </div>
           ))}
         </div>
@@ -978,8 +1005,44 @@ export default function App() {
     const yn = (b: boolean) => b
       ? <Check size={16} className="inline text-[var(--green-ink)]" />
       : <X size={16} className="inline text-[var(--muted)]" />;
+    const set = (patch: Partial<UiSettings>) => setSettings({ ...settings, ...patch });
     return (
       <div className="space-y-5">
+        <section className="card p-5">
+          <h2 className="text-lg font-bold">User Interface Settings</h2>
+          <p className="mb-4 text-sm text-[var(--muted)]">Admin only. Saved in database, applies for all users.</p>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div><label className="lbl">ERP First Name</label><input className="inp" value={settings.erpName} onChange={(e) => set({ erpName: e.target.value })} placeholder="HashBooks" /></div>
+            <div><label className="lbl">ERP Suffix</label><input className="inp" value={settings.erpSuffix} onChange={(e) => set({ erpSuffix: e.target.value })} placeholder="ERP Sys" /></div>
+            <div><label className="lbl">Navigation Position</label>
+              <select className="inp" value={navPos} onChange={(e) => setNavPos(e.target.value as "top" | "side")}><option value="top">Top Panel</option><option value="side">Side Panel</option></select></div>
+            <div><label className="lbl">Company Name (print)</label><input className="inp" value={settings.company} onChange={(e) => set({ company: e.target.value })} /></div>
+            <div><label className="lbl">Company Address (print)</label><input className="inp" value={settings.address} onChange={(e) => set({ address: e.target.value })} /></div>
+            <div><label className="lbl">Company Phone (print)</label><input className="inp" value={settings.phone} onChange={(e) => set({ phone: e.target.value })} /></div>
+            <div><label className="lbl">Theme Color</label>
+              <select className="inp" value={settings.theme} onChange={(e) => set({ theme: e.target.value })}>{Object.keys(THEMES).map((t) => <option key={t}>{t}</option>)}</select></div>
+            <div><label className="lbl">Font</label>
+              <select className="inp" value={settings.font} onChange={(e) => set({ font: e.target.value })}>{["Calibri", "Arial", "Verdana", "Tahoma"].map((t) => <option key={t}>{t}</option>)}</select></div>
+            <div><label className="lbl">Cards Color Scheme</label>
+              <select className="inp" value={settings.cardScheme} onChange={(e) => set({ cardScheme: e.target.value })}>{[...Object.keys(CARD_SCHEMES), "Custom"].map((t) => <option key={t}>{t}</option>)}</select></div>
+          </div>
+          {settings.cardScheme === "Custom" && (
+            <div className="mt-4 flex flex-wrap items-end gap-4">
+              {["Cash", "Bank", "Receipts", "Payments", "Total Vouchers"].map((label, idx) => (
+                <label key={label} className="text-sm font-medium">{label}<br />
+                  <input type="color" className="h-10 w-16 cursor-pointer" value={settings.cardColors[idx]}
+                    onChange={(e) => { const c = [...settings.cardColors]; c[idx] = e.target.value; set({ cardColors: c }); }} /></label>
+              ))}
+              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={settings.cardSolid} onChange={(e) => set({ cardSolid: e.target.checked })} /> Solid (no gradient)</label>
+              <div><label className="lbl">Card Text</label>
+                <select className="inp" value={settings.cardText} onChange={(e) => set({ cardText: e.target.value })}><option value="white">White</option><option value="black">Black</option></select></div>
+            </div>
+          )}
+          <div className="mt-4 flex gap-2">
+            <button className="btn btn-primary" onClick={() => saveSettings(settings)}>Save UI Settings</button>
+            <button className="btn btn-ghost" onClick={() => { setSettings(DEFAULT_SETTINGS); }}>Reset to Default</button>
+          </div>
+        </section>
         <section className="card overflow-x-auto">
           <h2 className="p-4 pb-2 font-bold">Users</h2>
           <table className="w-full min-w-[560px]">
@@ -1331,8 +1394,8 @@ export default function App() {
     return (
       <div key={label} className="print-copy border p-5" style={{ borderColor: "var(--line)" }}>
         <div className="border-b pb-2 text-center" style={{ borderColor: "var(--line)" }}>
-          <div className="text-xl font-extrabold uppercase tracking-wide">Hash Feed Mills (Pvt) Ltd</div>
-          <div className="text-xs text-[var(--muted)]">Industrial Estate, Kasur, Punjab · Phone: 049-2760000</div>
+          <div className="text-xl font-extrabold uppercase tracking-wide">{settings.company}</div>
+          <div className="text-xs text-[var(--muted)]">{settings.address} · Phone: {settings.phone}</div>
           <div className="mt-1 text-base font-bold uppercase underline">{TYPE_LABEL[v.type]} Voucher</div>
         </div>
         <div className="py-2 text-sm">
@@ -1379,19 +1442,23 @@ export default function App() {
   /* ---------------- shell ---------------- */
   return (
     <div data-safe-area-inset-root="true" className="shell min-h-screen overflow-x-clip"
-      style={{ boxSizing: "border-box", paddingTop: "var(--safe-area-inset-top)", background: "var(--bg)" }}>
+      style={{ boxSizing: "border-box", paddingTop: "var(--safe-area-inset-top)", background: "var(--bg)", fontFamily: `${settings.font}, Arial, sans-serif`, ["--primary" as any]: THEMES[settings.theme]?.[0] || "#2563eb", ["--primary-dark" as any]: THEMES[settings.theme]?.[1] || "#1e3a8a" }}>
       <header data-safe-area-sticky-top className="sticky z-30 border-b"
         style={{ top: "var(--safe-area-inset-top)", background: "var(--primary-dark)", borderColor: "var(--primary-dark)" }}>
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-gray-900">
           <div className="flex items-center gap-2">
             <BookOpen size={28} />
-            <span className="text-2xl font-extrabold tracking-tight">HashBooks <span style={{ background: "linear-gradient(90deg,#4f46e5,#9333ea,#0891b2)", WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent" }}>ERP Sys</span></span>
+            <span className="text-2xl font-extrabold tracking-tight">{settings.erpName} <span style={{ background: "linear-gradient(90deg,#4f46e5,#9333ea,#0891b2)", WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent" }}>{settings.erpSuffix}</span></span>
           </div>
           {currentUser && !currentUser.mustChangePassword && (
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <button className="btn btn-sm bg-white/15 text-white hover:bg-white/25"
               onClick={async () => { setLoading(true); await loadData(); showToast(offline ? "Backend unavailable." : "Data refreshed."); }}>
               <RefreshCw size={15} className={loading ? "animate-spin" : ""} /> Refresh
+            </button>
+            <button className="btn btn-sm bg-white/15 text-white hover:bg-white/25" title="Navigation position"
+              onClick={() => setNavPos(navPos === "top" ? "side" : "top")}>
+              {navPos === "top" ? "⇤ Side Panel" : "⇥ Top Panel"}
             </button>
           </div>
           )}
@@ -1408,7 +1475,7 @@ export default function App() {
           </div>
           )}
         </div>
-        {currentUser && !currentUser.mustChangePassword && (
+        {currentUser && !currentUser.mustChangePassword && navPos === "top" && (
         <nav className="mx-auto max-w-7xl px-4 pb-3" aria-label="Modules">
           <div className="pillbar grid grid-cols-3">
             {(["Dashboard", "Accounting", "Security"] as const).filter((m) => m !== "Security" || currentUser?.role === "Admin").map((m) => (
@@ -1423,12 +1490,23 @@ export default function App() {
         )}
       </header>
 
-      <main className="mx-auto max-w-7xl px-4 py-5">
+      {currentUser && !currentUser.mustChangePassword && navPos === "side" && (
+        <aside className="fixed bottom-0 left-0 top-16 z-20 hidden w-52 flex-col gap-2 p-3 md:flex" style={{ background: "var(--primary-dark)" }} aria-label="Main pages">
+          {(["Dashboard", "Accounting", "Security"] as const).filter((m) => m !== "Security" || currentUser?.role === "Admin").map((m) => (
+            <button key={m} onClick={() => setModule(m)}
+              className="flex items-center gap-2 rounded-xl px-4 py-3 text-left font-bold text-white"
+              style={module === m ? { background: "linear-gradient(135deg,#06b6d4,#2563eb)" } : { background: "rgba(255,255,255,.12)" }}>
+              {m === "Dashboard" ? <LayoutDashboard size={18} /> : m === "Accounting" ? <DollarSign size={18} /> : <ShieldCheck size={18} />} {m === "Dashboard" ? "Main Dashboard" : m}
+            </button>
+          ))}
+        </aside>
+      )}
+      <main className="mx-auto max-w-7xl px-4 py-5" style={currentUser && navPos === "side" ? { marginLeft: "13rem" } : undefined}>
         {!currentUser ? (
           <form onSubmit={doLogin} className="card mx-auto mt-10 max-w-md p-8">
             <div className="text-center">
-              <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl text-2xl font-extrabold text-white" style={{ background: "var(--primary)" }}>H</div>
-              <h1 className="text-2xl font-extrabold">HashBooks ERP Sys</h1>
+              <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl text-2xl font-extrabold text-white" style={{ background: "var(--primary)" }}>{settings.erpName.charAt(0).toUpperCase()}</div>
+              <h1 className="text-2xl font-extrabold">{settings.erpName} {settings.erpSuffix}</h1>
               <p className="mt-1 text-sm text-[var(--muted)]">Login to continue</p>
             </div>
             <div className="mt-6 space-y-4">
