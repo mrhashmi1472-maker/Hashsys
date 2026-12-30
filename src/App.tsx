@@ -1033,6 +1033,35 @@ export default function App() {
       </div>
     );
 
+
+    const reportRows = (): string[][] => {
+      if (reportTab === "Trial Balance") return [["Account Code","Account Name","Type","Debit (Rs.)","Credit (Rs.)"],
+        ...balances.map(({a,bal})=>[a.code,a.name,a.type,bal>0?String(bal):"",bal<0?String(-bal):""]),
+        ["","","TOTALS",String(tbD),String(tbC)]];
+      if (reportTab === "Profit & Loss") return [["Account","Amount (Rs.)"],["Income",""],
+        ...income.map((x)=>[`${x.a.code} - ${x.a.name}`,String(x.amt)]),["Total Income",String(totIncome)],["Expenses",""],
+        ...expenses.map((x)=>[`${x.a.code} - ${x.a.name}`,String(x.amt)]),["Total Expenses",String(totExp)],
+        [totIncome-totExp>=0?"Net Profit":"Net Loss",String(Math.abs(totIncome-totExp))]];
+      return [["Account","Amount (Rs.)"],["Assets",""],...assets.map((x)=>[`${x.a.code} - ${x.a.name}`,String(x.bal)]),
+        ["Total Assets",String(totAssets)],["Liabilities",""],...liabs.map((x)=>[`${x.a.code} - ${x.a.name}`,String(-x.bal)]),
+        ["Total Liabilities",String(liabs.reduce((t,x)=>t-x.bal,0))],["Equity",""],
+        ...equity.map((x)=>[`${x.a.code} - ${x.a.name}`,String(-x.bal)]),["Net profit (to date)",String(netProfitAllTime)],
+        ["Total Equity incl. profit",String(equity.reduce((t,x)=>t-x.bal,0)+netProfitAllTime)],["Liabilities + Equity",String(totLE)]];
+    };
+    const exportExcel = () => {
+      const rows = reportRows();
+      const html = `<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8"></head><body><h2>${settings.company}</h2><h3>${reportTab}</h3><p>${reportTab==="Profit & Loss"?`${gFrom} to ${gTo}`:`As of ${gTo}`}</p><table border="1">${rows.map((r)=>`<tr>${r.map((c)=>`<td>${c}</td>`).join("")}</tr>`).join("")}</table></body></html>`;
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob(["\ufeff"+html],{type:"application/vnd.ms-excel"}));
+      a.download = `${reportTab.replace(/[^A-Za-z]+/g,"_")}_${gTo}.xls`; a.click(); URL.revokeObjectURL(a.href);
+    };
+    const printReport = () => {
+      const el = document.getElementById("report-print-area"); if (!el) return;
+      const w = window.open("","_blank"); if (!w) return;
+      w.document.write(`<html><head><title>${reportTab}</title><style>body{font-family:Calibri,Arial,sans-serif;color:#111;padding:24px}h1{font-size:20px;margin:0}h2{font-size:16px;margin:4px 0}.sub{color:#555;margin-bottom:16px}table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid #ddd;padding:6px 8px;text-align:left}.num,.mono{text-align:right}button{display:none}@media print{body{padding:0}}</style></head><body><h1>${settings.company}</h1><h2>${reportTab}</h2><div class="sub">${reportTab==="Profit & Loss"?`${gFrom} to ${gTo}`:`As of ${gTo}`} - APPROVED vouchers</div>${el.innerHTML}<script>window.onload=()=>window.print()<\/script></body></html>`);
+      w.document.close();
+    };
+
     return (
       <div className="space-y-4">
         <div className="flex flex-wrap gap-2">
@@ -1046,8 +1075,11 @@ export default function App() {
           <span className="ml-auto self-center text-sm text-[var(--muted)]">
             {reportTab === "Profit & Loss" ? `${gFrom} to ${gTo}` : `As of ${gTo}`} · APPROVED vouchers
           </span>
+          <button className="btn" onClick={printReport}><Printer size={15} /> Print</button>
+          <button className="btn" onClick={exportExcel}>Excel Export</button>
+          <button className="btn btn-primary" onClick={printReport}>PDF Download</button>
         </div>
-        <section className="card overflow-x-auto p-4">
+        <section id="report-print-area" className="card overflow-x-auto p-4">
           {reportTab === "Trial Balance" && (
             <table className="w-full min-w-[560px]">
               <thead><tr><th className="th">Account Code</th><th className="th">Account Name</th><th className="th">Type</th>
