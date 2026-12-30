@@ -304,4 +304,4 @@ header[data-safe-area-sticky-top] .btn:hover{background:#e0e7ff;color:#3730a3;tr
 
 .btn-primary,.pilltab-active,.pilltab-cyan{color:#ffffff !important;}
 .text-white{color:#ffffff !important;}
-header .btn{color:#ffffff !important;}
+header .btn{background:linear-gradient(135deg,var(--primary),var(--primary-dark)) !important;color:#ffffff !important;border:none !important;}
