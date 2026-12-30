@@ -1453,7 +1453,7 @@ export default function App() {
 
   /* ---------------- shell ---------------- */
   return (
-    <div data-safe-area-inset-root="true" className="shell min-h-screen overflow-x-clip"
+    <div data-safe-area-inset-root="true" className="shell min-h-screen overflow-x-clip" data-theme={settings.theme}
       style={{ boxSizing: "border-box", paddingTop: "var(--safe-area-inset-top)", background: "var(--bg)", fontFamily: `${settings.font}, Arial, sans-serif`, ["--primary" as any]: THEMES[settings.theme]?.[0] || "#2563eb", ["--primary-dark" as any]: THEMES[settings.theme]?.[1] || "#1e3a8a" }}>
       <header data-safe-area-sticky-top className="sticky z-30 border-b"
         style={{ top: "var(--safe-area-inset-top)", background: "var(--primary-dark)", borderColor: "var(--primary-dark)" }}>
