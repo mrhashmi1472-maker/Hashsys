@@ -51,7 +51,7 @@ const SEED_ACCOUNTS: Account[] = [
   { code: "70501-0001", name: "Transport / Freight Exp", type: "Expense" },
 ];
 interface UiSettings { erpName: string; erpSuffix: string; company: string; address: string; phone: string; theme: string; font: string; cardScheme: string; cardColors: string[]; cardSolid: boolean; cardText: string; navPos: string }
-const DEFAULT_SETTINGS: UiSettings = { erpName: "HashBooks", erpSuffix: "ERP Sys", company: "Hash Feed Mills (Pvt) Ltd", address: "Industrial Estate, Kasur, Punjab", phone: "049-2760000", theme: "Blue", font: "Calibri", cardScheme: "Current", cardColors: ["#059669", "#7c3aed", "#2563eb", "#ea580c", "#0284c7"], cardSolid: false, cardText: "white", navPos: "top" };
+const DEFAULT_SETTINGS: UiSettings = { erpName: "HashBooks", erpSuffix: "ERP Sys", company: "Hash Feed Mills (Pvt) Ltd", address: "Industrial Estate, Kasur, Punjab", phone: "049-2760000", theme: "Original", font: "Calibri", cardScheme: "Current", cardColors: ["#059669", "#7c3aed", "#2563eb", "#ea580c", "#0284c7"], cardSolid: false, cardText: "white", navPos: "top" };
 const CARD_SCHEMES: Record<string, string[]> = {
   Current: ["linear-gradient(135deg,#22c55e,#059669)", "linear-gradient(135deg,#a855f7,#7c3aed)", "linear-gradient(135deg,#3b82f6,#2563eb)", "linear-gradient(135deg,#fb923c,#ea580c)", "linear-gradient(135deg,#06b6d4,#0284c7)"],
   Ocean: ["linear-gradient(135deg,#06b6d4,#0369a1)", "linear-gradient(135deg,#38bdf8,#2563eb)", "linear-gradient(135deg,#2dd4bf,#0f766e)", "linear-gradient(135deg,#60a5fa,#1d4ed8)", "linear-gradient(135deg,#22d3ee,#155e75)"],
@@ -61,7 +61,14 @@ const CARD_SCHEMES: Record<string, string[]> = {
   Mono: ["linear-gradient(135deg,#3b82f6,#1d4ed8)", "linear-gradient(135deg,#3b82f6,#1d4ed8)", "linear-gradient(135deg,#3b82f6,#1d4ed8)", "linear-gradient(135deg,#3b82f6,#1d4ed8)", "linear-gradient(135deg,#3b82f6,#1d4ed8)"],
   Pastel: ["linear-gradient(135deg,#bbf7d0,#86efac)", "linear-gradient(135deg,#e9d5ff,#c4b5fd)", "linear-gradient(135deg,#bfdbfe,#93c5fd)", "linear-gradient(135deg,#fed7aa,#fdba74)", "linear-gradient(135deg,#a5f3fc,#67e8f9)"],
 };
-const THEMES: Record<string, [string, string]> = { Blue: ["#2563eb", "#1e3a8a"], Green: ["#059669", "#064e3b"], Purple: ["#7c3aed", "#4c1d95"], Teal: ["#0d9488", "#134e4a"], Orange: ["#ea580c", "#7c2d12"], Dark: ["#334155", "#0f172a"] };
+const THEMES: Record<string, [string, string]> = {
+  Original: ["#4f46e5", "#1e3a8a"], Blue: ["#2563eb", "#1e3a8a"], Green: ["#059669", "#064e3b"], Emerald: ["#10b981", "#065f46"],
+  Purple: ["#7c3aed", "#4c1d95"], Violet: ["#8b5cf6", "#5b21b6"], Fuchsia: ["#c026d3", "#701a75"], Pink: ["#db2777", "#831843"],
+  Rose: ["#e11d48", "#881337"], Red: ["#dc2626", "#7f1d1d"], Maroon: ["#991b1b", "#450a0a"], Orange: ["#ea580c", "#7c2d12"],
+  Amber: ["#d97706", "#78350f"], Brown: ["#92400e", "#451a03"], Lime: ["#65a30d", "#365314"], Teal: ["#0d9488", "#134e4a"],
+  Turquoise: ["#14b8a6", "#115e59"], Cyan: ["#0891b2", "#164e63"], Sky: ["#0284c7", "#0c4a6e"], Navy: ["#1d4ed8", "#172554"],
+  Indigo: ["#4338ca", "#312e81"], Slate: ["#475569", "#1e293b"], Dark: ["#334155", "#0f172a"], Black: ["#111827", "#000000"],
+};
 let ACCOUNTS: Account[] = [...SEED_ACCOUNTS];
 const acct = (code: string) => ACCOUNTS.find((a) => a.code === code);
 const acctLabel = (code: string) => { const a = acct(code); return a ? `${a.name} (${a.code})` : code; };
