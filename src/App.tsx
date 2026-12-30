@@ -783,37 +783,6 @@ export default function App() {
     };
     const allChecked = filtered.length > 0 && filtered.every((v) => selected.includes(v.key));
 
-    const downloadPdf = () => {
-      const rows = reportRows();
-      const lines: string[] = [settings.company, reportTab, reportTab === "Profit & Loss" ? `${gFrom} to ${gTo}` : `As of ${gTo}`, "Accrual Basis", ""];
-      for (const r of rows) lines.push(r.join("    "));
-      const esc = (t: string) => t.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
-      const perPage = 48; const pages: string[][] = [];
-      for (let i = 0; i < lines.length; i += perPage) pages.push(lines.slice(i, i + perPage));
-      let pdf = "%PDF-1.4\n"; const offsets: number[] = [];
-      const addObj = (body: string) => { offsets.push(pdf.length); pdf += `${offsets.length} 0 obj\n${body}\nendobj\n`; return offsets.length; };
-      const fontId = 3 + pages.length * 2;
-      const pageIds: number[] = [];
-      // placeholder objects built in order: 1 catalog, 2 pages, then page/content pairs, font last
-      const objs: string[] = [];
-      objs[1] = "<< /Type /Catalog /Pages 2 0 R >>";
-      pages.forEach((pg, pi) => {
-        const content = "BT /F1 11 Tf 40 800 Td 14 TL " + pg.map((l, i) => `${i ? "T* " : ""}(${esc(l)}) Tj`).join(" ") + " ET";
-        objs[3 + pi * 2] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents ${4 + pi * 2} 0 R /Resources << /Font << /F1 ${fontId} 0 R >> >> >>`;
-        objs[4 + pi * 2] = `<< /Length ${content.length} >>\nstream\n${content}\nendstream`;
-        pageIds.push(3 + pi * 2);
-      });
-      objs[2] = `<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(" ")}] /Count ${pages.length} >>`;
-      objs[fontId] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>";
-      for (let i = 1; i <= fontId; i++) addObj(objs[i] || "<<>>");
-      const xref = pdf.length;
-      pdf += `xref\n0 ${fontId + 1}\n0000000000 65535 f \n` + offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("");
-      pdf += `trailer << /Size ${fontId + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(new Blob([pdf], { type: "application/pdf" }));
-      a.download = `${reportTab.replace(/[^A-Za-z]+/g, "_")}_${gTo}.pdf`; a.click(); URL.revokeObjectURL(a.href);
-    };
-
     return (
       <div className="space-y-4">
         <div>
@@ -1133,6 +1102,37 @@ export default function App() {
       const w = window.open("","_blank"); if (!w) return;
       w.document.write(`<html><head><title>${reportTab}</title><style>body{font-family:Calibri,Arial,sans-serif;color:#111;padding:24px}h1{font-size:20px;margin:0}h2{font-size:16px;margin:4px 0}.sub{color:#555;margin-bottom:16px}table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid #ddd;padding:6px 8px;text-align:left}.num,.mono{text-align:right}button{display:none}@media print{body{padding:0}}</style></head><body><h1>${settings.company}</h1><h2>${reportTab}</h2><div class="sub">${reportTab==="Profit & Loss"?`${gFrom} to ${gTo}`:`As of ${gTo}`} - APPROVED vouchers</div>${el.innerHTML}<script>window.onload=()=>window.print()<\/script></body></html>`);
       w.document.close();
+    };
+
+    const downloadPdf = () => {
+      const rows = reportRows();
+      const lines: string[] = [settings.company, reportTab, reportTab === "Profit & Loss" ? `${gFrom} to ${gTo}` : `As of ${gTo}`, "Accrual Basis", ""];
+      for (const r of rows) lines.push(r.join("    "));
+      const esc = (t: string) => t.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
+      const perPage = 48; const pages: string[][] = [];
+      for (let i = 0; i < lines.length; i += perPage) pages.push(lines.slice(i, i + perPage));
+      let pdf = "%PDF-1.4\n"; const offsets: number[] = [];
+      const addObj = (body: string) => { offsets.push(pdf.length); pdf += `${offsets.length} 0 obj\n${body}\nendobj\n`; return offsets.length; };
+      const fontId = 3 + pages.length * 2;
+      const pageIds: number[] = [];
+      // placeholder objects built in order: 1 catalog, 2 pages, then page/content pairs, font last
+      const objs: string[] = [];
+      objs[1] = "<< /Type /Catalog /Pages 2 0 R >>";
+      pages.forEach((pg, pi) => {
+        const content = "BT /F1 11 Tf 40 800 Td 14 TL " + pg.map((l, i) => `${i ? "T* " : ""}(${esc(l)}) Tj`).join(" ") + " ET";
+        objs[3 + pi * 2] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents ${4 + pi * 2} 0 R /Resources << /Font << /F1 ${fontId} 0 R >> >> >>`;
+        objs[4 + pi * 2] = `<< /Length ${content.length} >>\nstream\n${content}\nendstream`;
+        pageIds.push(3 + pi * 2);
+      });
+      objs[2] = `<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(" ")}] /Count ${pages.length} >>`;
+      objs[fontId] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>";
+      for (let i = 1; i <= fontId; i++) addObj(objs[i] || "<<>>");
+      const xref = pdf.length;
+      pdf += `xref\n0 ${fontId + 1}\n0000000000 65535 f \n` + offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("");
+      pdf += `trailer << /Size ${fontId + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([pdf], { type: "application/pdf" }));
+      a.download = `${reportTab.replace(/[^A-Za-z]+/g, "_")}_${gTo}.pdf`; a.click(); URL.revokeObjectURL(a.href);
     };
 
     return (
