@@ -263,6 +263,8 @@ export default function App() {
   const [printCopies, setPrintCopies] = useState<1 | 2>(2);
 
   const [ledgerAccount, setLedgerAccount] = useState(CASH);
+  const [ledgerSearch, setLedgerSearch] = useState("");
+  const [ledgerTick, setLedgerTick] = useState(0);
   const [ledgerFrom, setLedgerFrom] = useState(`${new Date().getFullYear()}-01-01`);
   const [ledgerTo, setLedgerTo] = useState(`${new Date().getFullYear()}-12-31`);
   const [hideZero, setHideZero] = useState(true);
@@ -899,6 +901,9 @@ export default function App() {
   }
 
   function renderLedger() {
+    void ledgerTick;
+    const dFmt = (d: string) => { const x = new Date(d + "T00:00:00"); const m = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][x.getMonth()]; return `${String(x.getDate()).padStart(2,"0")}-${m}-${x.getFullYear()}`; };
+    const balFmt = (n: number) => `${fmt(Math.abs(n))} ${n >= 0 ? "DR" : "CR"}`;
     const entries = approved
       .filter((v) => v.date >= ledgerFrom && v.date <= ledgerTo)
       .flatMap((v) => v.lines.filter((l) => l.account === ledgerAccount).map((l) => ({ v, l })))
@@ -906,53 +911,72 @@ export default function App() {
     let running = approved.filter((v) => v.date < ledgerFrom)
       .reduce((s, v) => s + v.lines.filter((l) => l.account === ledgerAccount).reduce((x, l) => x + l.debit - l.credit, 0), 0);
     const opening = running;
-    const rows = entries.map(({ v, l }) => { running += l.debit - l.credit; return { v, l, bal: running }; });
+    const allRows = entries.map(({ v, l }) => { running += l.debit - l.credit; return { v, l, bal: running }; });
+    const q = ledgerSearch.trim().toLowerCase();
+    const rows = allRows.filter(({ v, l }) => !q || `${v.no} ${v.type} ${ledgerAccount} ${l.narration} ${v.description}`.toLowerCase().includes(q));
     const totD = entries.reduce((s, e) => s + e.l.debit, 0);
     const totC = entries.reduce((s, e) => s + e.l.credit, 0);
+    const acctName = acct(ledgerAccount)?.name || ledgerAccount;
+    const exportLedger = () => {
+      const head = ["Date","Voucher Type","Voucher No","Description","Debit","Credit","Balance"];
+      const data = [[dFmt(ledgerFrom),"Opening Balance","OPENING","Opening Balance Entry","-","-",balFmt(opening)],
+        ...allRows.map(({v,l,bal})=>[dFmt(v.date),v.type,v.no,`${l.narration} ${v.description}`.trim(),String(l.debit),String(l.credit),balFmt(bal)])];
+      const html = `<html><head><meta charset="utf-8"></head><body><h2 style="text-align:center">Hash Feed Mills (Pvt) Ltd</h2><h3 style="text-align:center">Account Ledger</h3><p>Account: ${acctName} (${ledgerAccount}) &nbsp; Date Range: ${dFmt(ledgerFrom)} to ${dFmt(ledgerTo)}</p><table border="1" style="border-collapse:collapse;font-family:Calibri"><tr>${head.map((h)=>`<th>${h}</th>`).join("")}</tr>${data.map((r)=>`<tr>${r.map((c)=>`<td>${c}</td>`).join("")}</tr>`).join("")}</table><p>Debit: ${fmt(totD)} &nbsp; Credit: ${fmt(totC)} &nbsp; Balance: ${balFmt(running)}</p></body></html>`;
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob(["\ufeff"+html],{type:"application/vnd.ms-excel"}));
+      a.download = `Ledger_${ledgerAccount}_${ledgerTo}.xls`; a.click(); URL.revokeObjectURL(a.href);
+    };
+    const printLedger = () => {
+      const el = document.getElementById("ledger-print-area"); if (!el) return;
+      const w = window.open("","_blank"); if (!w) return;
+      w.document.write(`<html><head><title>Account Ledger</title><style>body{font-family:Calibri,Arial,sans-serif;color:#111;padding:20px}h1{font-size:18px;text-align:center;margin:0}h2{font-size:15px;text-align:center;margin:4px 0 12px}.meta{display:flex;justify-content:space-between;margin-bottom:8px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #000;padding:4px 6px;font-size:11px;text-align:left}.num{text-align:right}@page{size:A4;margin:10mm}</style></head><body><h1>Hash Feed Mills (Pvt) Ltd</h1><h2>Account Ledger</h2><div class="meta"><span>Account: ${acctName} (${ledgerAccount})</span><span>Date Range: ${dFmt(ledgerFrom)} to ${dFmt(ledgerTo)}</span></div>${el.innerHTML}<script>window.onload=()=>window.print()<\/script></body></html>`);
+      w.document.close();
+    };
     return (
       <div className="space-y-4">
-        <section className="card flex flex-wrap items-end gap-3 p-4">
-          <div className="min-w-[240px] flex-1">
-            <label className="lbl" htmlFor="ledger-account">Account</label>
-            <select id="ledger-account" className="inp" value={ledgerAccount} onChange={(e) => setLedgerAccount(e.target.value)}>
-              {accounts.filter((a) => !a.isHead && a.active !== false).map((a) => <option key={a.code} value={a.code}>{a.code} — {a.name} ({a.type})</option>)}
-            </select>
+        <section className="card p-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 className="text-lg font-bold">Accounts Ledger</h2>
+            <div className="ml-auto flex flex-wrap items-center gap-2">
+              <input className="inp" style={{ width: 260 }} list="ledger-accounts" placeholder="Select Account"
+                value={acctName ? `${acctName} (${ledgerAccount})` : ledgerAccount}
+                onChange={(e) => { const m = e.target.value.match(/\(([^)]+)\)\s*$/); const code = m ? m[1] : e.target.value; if (acct(code)) setLedgerAccount(code); }} />
+              <datalist id="ledger-accounts">
+                {accounts.filter((a) => !a.isHead && a.active !== false).map((a) => <option key={a.code} value={`${a.name} (${a.code})`} />)}
+              </datalist>
+              <input type="date" className="inp" style={{ width: 160 }} value={ledgerFrom} onChange={(e) => setLedgerFrom(e.target.value)} />
+              <input type="date" className="inp" style={{ width: 160 }} value={ledgerTo} onChange={(e) => setLedgerTo(e.target.value)} />
+              <button className="btn btn-primary" onClick={() => setLedgerTick(ledgerTick + 1)}>Load</button>
+              <button className="btn" style={{ background: "#16a34a", color: "#fff" }} onClick={exportLedger}>Export</button>
+              <button className="btn" onClick={printLedger}>Print</button>
+            </div>
           </div>
-          <div><label className="lbl" htmlFor="ledger-from">From</label>
-            <input id="ledger-from" type="date" className="inp" value={ledgerFrom} onChange={(e) => setLedgerFrom(e.target.value)} /></div>
-          <div><label className="lbl" htmlFor="ledger-to">To</label>
-            <input id="ledger-to" type="date" className="inp" value={ledgerTo} onChange={(e) => setLedgerTo(e.target.value)} /></div>
-          <div className="text-sm text-[var(--muted)]">Posted entries only.</div>
-        </section>
-        <section className="card overflow-x-auto">
-          <h2 className="p-4 pb-2 font-bold">{acctLabel(ledgerAccount)}</h2>
-          <table className="w-full min-w-[760px]">
-            <thead><tr><th className="th">Date</th><th className="th">Voucher No</th><th className="th">Narration</th>
-              <th className="th num" style={{ border: "1px solid #000", textAlign: "center" }}>Debit (Rs.)</th><th className="th num" style={{ border: "1px solid #000", textAlign: "center" }}>Credit (Rs.)</th><th className="th num">Running Balance</th></tr></thead>
-            <tbody>
-              <tr className="rowline"><td className="td mono">{ledgerFrom}</td><td className="td">—</td>
-                <td className="td italic">Opening balance</td><td className="td" /><td className="td" />
-                <td className="td mono num font-semibold">{fmt(opening)}</td></tr>
-              {rows.map(({ v, l, bal }, i) => (
-                <tr key={i} className="rowline">
-                  <td className="td mono">{v.date}</td><td className="td mono font-semibold">{v.no}</td>
-                  <td className="td [overflow-wrap:anywhere]">{l.narration} · {v.description}</td>
-                  <td className="td mono num">{l.debit ? fmt(l.debit) : "—"}</td>
-                  <td className="td mono num">{l.credit ? fmt(l.credit) : "—"}</td>
-                  <td className="td mono num">{fmt(bal)}</td>
-                </tr>
-              ))}
-              {rows.length === 0 && (
-                <tr className="rowline"><td className="td py-6 text-center text-[var(--muted)]" colSpan={6}>No posted entries yet for this account — approved vouchers will appear here.</td></tr>
-              )}
-            </tbody>
-            <tfoot><tr style={{ borderTop: "2px solid var(--line)", background: "var(--surface2)" }}>
-              <td className="td font-bold" colSpan={3}>Totals</td>
-              <td className="td mono num font-bold">{fmt(totD)}</td>
-              <td className="td mono num font-bold">{fmt(totC)}</td>
-              <td className="td mono num font-bold">{fmt(running)}</td>
-            </tr></tfoot>
-          </table>
+          <input className="inp mt-3" placeholder="Search by Voucher No, Type, Account Code..." value={ledgerSearch} onChange={(e) => setLedgerSearch(e.target.value)} />
+          <div id="ledger-print-area" className="mt-3 overflow-x-auto">
+            <table className="w-full min-w-[820px]" style={{ fontFamily: "Calibri, Arial, sans-serif" }}>
+              <thead><tr><th className="th">Date</th><th className="th">Voucher Type</th><th className="th">Voucher No</th><th className="th">Description</th>
+                <th className="th num">Debit</th><th className="th num">Credit</th><th className="th num">Balance</th></tr></thead>
+              <tbody>
+                <tr className="rowline"><td className="td mono">{dFmt(ledgerFrom)}</td><td className="td">Opening Balance</td>
+                  <td className="td mono">OPENING</td><td className="td">Opening Balance Entry</td>
+                  <td className="td mono num">-</td><td className="td mono num">-</td>
+                  <td className="td mono num font-semibold">{balFmt(opening)}</td></tr>
+                {rows.map(({ v, l, bal }, i) => (
+                  <tr key={i} className="rowline">
+                    <td className="td mono">{dFmt(v.date)}</td><td className="td">{v.type}</td>
+                    <td className="td mono font-semibold">{v.no}</td>
+                    <td className="td [overflow-wrap:anywhere]">{l.narration} {v.description}</td>
+                    <td className="td mono num">{fmt(l.debit)}</td>
+                    <td className="td mono num">{fmt(l.credit)}</td>
+                    <td className="td mono num">{balFmt(bal)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div className="flex justify-end gap-6 pt-3 text-sm font-semibold">
+              <span>Debit: {fmt(totD)}</span><span>Credit: {fmt(totC)}</span><span>Balance: {balFmt(running)}</span>
+            </div>
+          </div>
         </section>
       </div>
     );
