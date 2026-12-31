@@ -264,6 +264,8 @@ export default function App() {
 
   const [ledgerAccount, setLedgerAccount] = useState(CASH);
   const [ledgerSearch, setLedgerSearch] = useState("");
+  const [ledgerAcctText, setLedgerAcctText] = useState("");
+  const [ledgerAcctOpen, setLedgerAcctOpen] = useState(false);
   const [ledgerTick, setLedgerTick] = useState(0);
   const [ledgerFrom, setLedgerFrom] = useState(`${new Date().getFullYear()}-01-01`);
   const [ledgerTo, setLedgerTo] = useState(`${new Date().getFullYear()}-12-31`);
@@ -938,12 +940,29 @@ export default function App() {
           <div className="flex flex-wrap items-center gap-3">
             <h2 className="text-lg font-bold">Accounts Ledger</h2>
             <div className="ml-auto flex flex-wrap items-center gap-2">
-              <input className="inp" style={{ width: 260 }} list="ledger-accounts" placeholder="Select Account"
-                value={acctName ? `${acctName} (${ledgerAccount})` : ledgerAccount}
-                onChange={(e) => { const m = e.target.value.match(/\(([^)]+)\)\s*$/); const code = m ? m[1] : e.target.value; if (acct(code)) setLedgerAccount(code); }} />
-              <datalist id="ledger-accounts">
-                {accounts.filter((a) => !a.isHead && a.active !== false).map((a) => <option key={a.code} value={`${a.name} (${a.code})`} />)}
-              </datalist>
+              <div className="relative" style={{ width: 280 }}>
+                <input className="inp w-full" placeholder="Select Account"
+                  value={ledgerAcctOpen ? ledgerAcctText : `${acctName} (${ledgerAccount})`}
+                  onFocus={() => { setLedgerAcctText(""); setLedgerAcctOpen(true); }}
+                  onBlur={() => setTimeout(() => setLedgerAcctOpen(false), 200)}
+                  onChange={(e) => { setLedgerAcctText(e.target.value); setLedgerAcctOpen(true); }} />
+                {ledgerAcctOpen && (
+                  <div className="absolute left-0 right-0 top-full z-50 mt-1 max-h-72 overflow-y-auto rounded-lg border bg-white shadow-xl" style={{ borderColor: "var(--line)" }}>
+                    {accounts.filter((a) => !a.isHead && a.active !== false)
+                      .filter((a) => !ledgerAcctText.trim() || `${a.code} ${a.name}`.toLowerCase().includes(ledgerAcctText.trim().toLowerCase()))
+                      .slice(0, 100)
+                      .map((a) => (
+                        <button key={a.code} type="button" className="block w-full px-3 py-2 text-left text-sm hover:bg-blue-50"
+                          onMouseDown={(e) => { e.preventDefault(); setLedgerAccount(a.code); setLedgerAcctText(""); setLedgerAcctOpen(false); }}>
+                          {a.code} - {a.name}
+                        </button>
+                      ))}
+                    {accounts.filter((a) => !a.isHead && a.active !== false && `${a.code} ${a.name}`.toLowerCase().includes(ledgerAcctText.trim().toLowerCase())).length === 0 && (
+                      <div className="px-3 py-2 text-sm text-[var(--muted)]">No account found</div>
+                    )}
+                  </div>
+                )}
+              </div>
               <input type="date" className="inp" style={{ width: 160 }} value={ledgerFrom} onChange={(e) => setLedgerFrom(e.target.value)} />
               <input type="date" className="inp" style={{ width: 160 }} value={ledgerTo} onChange={(e) => setLedgerTo(e.target.value)} />
               <button className="btn btn-primary" onClick={() => setLedgerTick(ledgerTick + 1)}>Load</button>
