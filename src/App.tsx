@@ -941,8 +941,9 @@ export default function App() {
             <h2 className="text-lg font-bold">Accounts Ledger</h2>
             <div className="ml-auto flex flex-wrap items-center gap-2">
               <div className="relative" style={{ width: 280 }}>
-                <input className="inp w-full" placeholder="Select Account"
-                  value={ledgerAcctOpen ? ledgerAcctText : `${acctName} (${ledgerAccount})`}
+                <div className="inp w-full font-semibold" style={{ background: "var(--surface2)" }}>{acctName} ({ledgerAccount})</div>
+                <input className="inp mt-1 w-full" placeholder="Search account name / code..."
+                  value={ledgerAcctText}
                   onFocus={() => { setLedgerAcctText(""); setLedgerAcctOpen(true); }}
                   onBlur={() => setTimeout(() => setLedgerAcctOpen(false), 200)}
                   onChange={(e) => { setLedgerAcctText(e.target.value); setLedgerAcctOpen(true); }} />
