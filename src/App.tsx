@@ -940,27 +940,31 @@ export default function App() {
           <div className="flex flex-wrap items-center gap-3">
             <h2 className="text-lg font-bold">Accounts Ledger</h2>
             <div className="ml-auto flex flex-wrap items-center gap-2">
-              <div className="relative" style={{ width: 280 }}>
-                <div className="inp w-full font-semibold" style={{ background: "var(--surface2)" }}>{acctName} ({ledgerAccount})</div>
-                <input className="inp mt-1 w-full" placeholder="Search account name / code..."
-                  value={ledgerAcctText}
-                  onFocus={() => { setLedgerAcctText(""); setLedgerAcctOpen(true); }}
-                  onBlur={() => setTimeout(() => setLedgerAcctOpen(false), 200)}
-                  onChange={(e) => { setLedgerAcctText(e.target.value); setLedgerAcctOpen(true); }} />
+              <div className="relative" style={{ width: 300 }}>
+                <button type="button" className="inp w-full text-left font-semibold" style={{ background: "var(--surface2)" }}
+                  onClick={() => { setLedgerAcctText(""); setLedgerAcctOpen(!ledgerAcctOpen); }}>
+                  {acctName} ({ledgerAccount}) ▾
+                </button>
                 {ledgerAcctOpen && (
-                  <div className="absolute left-0 right-0 top-full z-50 mt-1 max-h-72 overflow-y-auto rounded-lg border bg-white shadow-xl" style={{ borderColor: "var(--line)" }}>
-                    {accounts.filter((a) => !a.isHead && a.active !== false)
-                      .filter((a) => !ledgerAcctText.trim() || `${a.code} ${a.name}`.toLowerCase().includes(ledgerAcctText.trim().toLowerCase()))
-                      .slice(0, 100)
-                      .map((a) => (
-                        <button key={a.code} type="button" className="block w-full px-3 py-2 text-left text-sm hover:bg-blue-50"
-                          onMouseDown={(e) => { e.preventDefault(); setLedgerAccount(a.code); setLedgerAcctText(""); setLedgerAcctOpen(false); }}>
-                          {a.code} - {a.name}
-                        </button>
-                      ))}
-                    {accounts.filter((a) => !a.isHead && a.active !== false && `${a.code} ${a.name}`.toLowerCase().includes(ledgerAcctText.trim().toLowerCase())).length === 0 && (
-                      <div className="px-3 py-2 text-sm text-[var(--muted)]">No account found</div>
-                    )}
+                  <div className="absolute left-0 right-0 top-full z-50 mt-1 rounded-lg border bg-white shadow-xl" style={{ borderColor: "var(--line)" }}>
+                    <div className="p-2">
+                      <input autoFocus className="inp w-full" placeholder="Search account name / code..."
+                        value={ledgerAcctText} onChange={(e) => setLedgerAcctText(e.target.value)} />
+                    </div>
+                    <div className="max-h-72 overflow-y-auto">
+                      {accounts.filter((a) => !a.isHead && a.active !== false)
+                        .filter((a) => !ledgerAcctText.trim() || `${a.code} ${a.name}`.toLowerCase().includes(ledgerAcctText.trim().toLowerCase()))
+                        .slice(0, 100)
+                        .map((a) => (
+                          <button key={a.code} type="button" className="block w-full px-3 py-2 text-left text-sm hover:bg-blue-50"
+                            onClick={() => { setLedgerAccount(a.code); setLedgerAcctText(""); setLedgerAcctOpen(false); }}>
+                            {a.code} - {a.name}
+                          </button>
+                        ))}
+                      {accounts.filter((a) => !a.isHead && a.active !== false && `${a.code} ${a.name}`.toLowerCase().includes(ledgerAcctText.trim().toLowerCase())).length === 0 && (
+                        <div className="px-3 py-2 text-sm text-[var(--muted)]">No account found</div>
+                      )}
+                    </div>
                   </div>
                 )}
               </div>
