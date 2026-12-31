@@ -128,6 +128,7 @@ const SEED_ACCOUNTS: Account[] = [
   { code: "70201-0031", name: "Security Expense", type: "Expense", parent: "70200-0000" },
   { code: "70201-0032", name: "Travelling Exp.", type: "Expense", parent: "70200-0000" },
   { code: "70201-0033", name: "Vehicle Fuel Expense", type: "Expense", parent: "70200-0000" },
+  { code: "70201-0034", name: "Utilities Expense", type: "Expense", parent: "70200-0000" },
   { code: "70202-0001", name: "Saeed Ahmad Shan - Accounts Manager", type: "Expense", parent: "70201-0030" },
   { code: "70203-0001", name: "Saeed Ahmad Shan - Accounts Manager", type: "Expense", parent: "70201-0021" },
   { code: "70202-0002", name: "Zunair Hashmi - Account Assistant", type: "Expense", parent: "70201-0030" },
@@ -301,6 +302,7 @@ export default function App() {
         const byCode = new Map<string, Account>();
         acRecs.forEach((r) => { accountRecIds.current[r.value.code] = r.id; byCode.set(r.value.code, r.value); });
         const seedCodes = new Set(SEED_ACCOUNTS.map((x) => x.code));
+        const usedCodes = new Set(merged.flatMap((v) => v.lines.map((l) => l.account)));
         for (const seed of SEED_ACCOUNTS) {
           const existing = byCode.get(seed.code);
           if (!existing) {
@@ -312,7 +314,10 @@ export default function App() {
           }
         }
         for (const [code, existing] of [...byCode.entries()]) {
-          if (!seedCodes.has(code) && existing.active !== false) {
+          if (!seedCodes.has(code) && usedCodes.has(code) && existing.active === false) {
+            const upd = { ...existing, active: true }; byCode.set(code, upd);
+            try { await api("records.replace", { collection: "accounts", id: accountRecIds.current[code], value: upd }); } catch {}
+          } else if (!seedCodes.has(code) && !usedCodes.has(code) && existing.active !== false) {
             const upd = { ...existing, active: false }; byCode.set(code, upd);
             try { await api("records.replace", { collection: "accounts", id: accountRecIds.current[code], value: upd }); } catch {}
           }
